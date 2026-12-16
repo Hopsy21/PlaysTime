@@ -66,8 +66,7 @@ func _scan_map() -> void:
 		if nm.begins_with("Col_"): n.create_trimesh_collision(); n.visible = false
 		elif nm.begins_with("FlareMK") or nm.begins_with("FlareAmmo_"): pass
 		elif nm.begins_with("M_"): pass
-		elif nm.begins_with("ClosingDoor_") and nm.contains("Shutter"):
-			n.position.y += 4.2          # rolety začínají nahoře (otevřené)
+		elif nm.begins_with("ClosingDoor_"): pass   # rolety: kolize až po zavření
 		else: n.create_trimesh_collision()
 	# Flare MK z podstavce v laboratoři bereme už na začátku → schovat originál
 	for n in map.find_children("FlareMK*", "MeshInstance3D", true, false):
@@ -127,7 +126,7 @@ func _fuse_box() -> void:
 	Settings.sfx(Settings.SFX_ZAP, -4.0); _sparks(_mpos("Fuse_Box_Interact", Vector3(4.6, 1.5, 139.4)), Color("#ffe14a"), 30, 0.3); shake = 0.3
 	for n in map.find_children("Fuse_Door*", "MeshInstance3D", true, false):
 		for c in n.get_children(): if c is StaticBody3D: c.queue_free()
-		create_tween().tween_property(n, "position:y", n.position.y + 3.2, 2.0).set_trans(Tween.TRANS_QUAD)
+		create_tween().tween_property(n, "position:y", n.position.y - 3.1, 2.0).set_trans(Tween.TRANS_QUAD)   # zajede do podlahy
 	_objective("Reach the train station.")
 	_save_checkpoint("fuse")
 
@@ -362,12 +361,22 @@ func _events(_dt: float) -> void:
 
 func _close_door(i: int) -> void:
 	# zavírací roleta za hráčem (cesta zpět se uzavře)
-	for n in map.find_children("ClosingDoor_%d_Shutter*" % i, "MeshInstance3D", true, false):
-		var tw := create_tween(); tw.tween_property(n, "position:y", n.position.y - 4.2, 1.4).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
-		tw.tween_callback(func(): n.create_trimesh_collision())
+	# roleta spadne až na zem (spodní hrana = podlaha), proužek jede s ní
+	var shutters := map.find_children("ClosingDoor_%d_Shutter*" % i, "MeshInstance3D", true, false)
+	if shutters.is_empty(): return
+	var sh: MeshInstance3D = shutters[0]
+	var drop := (sh.global_transform * sh.get_aabb()).position.y
+	var parts := shutters + map.find_children("ClosingDoor_%d_Stripe*" % i, "MeshInstance3D", true, false)
 	for n in map.find_children("ClosingDoor_%d_Light*" % i, "MeshInstance3D", true, false):
 		var l := OmniLight3D.new(); l.light_color = Color("#ff2020"); l.omni_range = 5; l.light_energy = 1.5; n.add_child(l)
-	Settings.sfx(Settings.SFX_ZAP, -6.0); shake = 0.4; _subtitle("", "The door slammed shut behind me!", 2.5)
+	Settings.sfx(Settings.SFX_KLIK, -2.0)
+	var tw := create_tween().set_parallel(true)
+	for n in parts: tw.tween_property(n, "position:y", n.position.y - drop, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await tw.finished
+	for n in shutters: n.create_trimesh_collision()
+	# náraz → teprve teď hráč reaguje
+	Settings.sfx(Settings.SFX_ZAP, -4.0); shake = 0.5; Settings.vibrate(80); _vhs_glitch(0.4)
+	_subtitle("", "The door slammed shut behind me!", 2.5, 0.3)
 
 # ---------------------------------------------------------------- příběh: Twiny si nás pamatuje z roku 1990
 func _twiny_friend() -> void:
@@ -465,7 +474,7 @@ func _boss2_win() -> void:
 	await get_tree().create_timer(3.8).timeout
 	controls_on = true; state = "board"
 	_objective("Board the train.")
-	_add_interact(_mpos("Train_Car_2_Door_R", Vector3(3.5, 2, 198.8)) - Vector3(0, 0.8, 0.4), "BOARD TRAIN", _train_ending, 3.0)
+	_add_interact(Vector3(3.5, player.global_position.y + 1.2, 197.6), "BOARD TRAIN", _train_ending, 4.0)
 	_save_checkpoint("train")
 
 func _jumpscare2() -> void:
@@ -595,11 +604,11 @@ func _load_checkpoint() -> void:
 	if cp == "fuse":
 		fuse_done = true; if fuse_it: fuse_it.on = false
 		for n in map.find_children("Fuse_Door*", "MeshInstance3D", true, false):
-			n.position.y += 3.2; for ch in n.get_children(): if ch is StaticBody3D: ch.queue_free()
+			n.position.y -= 3.1; for ch in n.get_children(): if ch is StaticBody3D: ch.queue_free()
 		state = "twiny_gone"; _place_player(Vector3(0, 0, 138), PI); _objective("Reach the train station."); _cp_toast("▶ CHECKPOINT LOADED"); return
 	if cp == "train":
 		state = "board"; _place_player(Vector3(0, 0, 192), PI); _objective("Board the train.")
-		_add_interact(_mpos("Train_Car_2_Door_R", Vector3(3.5, 2, 198.8)) - Vector3(0, 0.8, 0.4), "BOARD TRAIN", _train_ending, 3.0)
+		_add_interact(Vector3(3.5, player.global_position.y + 1.2, 197.6), "BOARD TRAIN", _train_ending, 4.0)
 		_cp_toast("▶ CHECKPOINT LOADED"); return
 	_objective("Find a way deeper into the factory." if has_flare else "Take the Flare MK.")
 	_cp_toast("▶ CHECKPOINT LOADED")
@@ -632,5 +641,7 @@ func _debug_hooks() -> void:
 		"fuse": _intro_end(); _give_flare(false); state = "twiny_gone"; _place_player(Vector3(3, 0, 136), PI); yaw = PI + 0.3; await get_tree().create_timer(1.0).timeout
 		"lab": _intro_end(); _give_flare(false); _place_player(Vector3(4, 0, 95), PI); yaw = PI * 0.5 + PI; await get_tree().create_timer(1.0).timeout
 		"hall": _intro_end(); _give_flare(false); _place_player(Vector3(0, 0, 12), PI); yaw = PI + 0.5; pitch = 0.1; await get_tree().create_timer(1.0).timeout
+		"door1": _intro_end(); _give_flare(false); state = "twiny_gone"; _place_player(Vector3(0, 0, 44), 0.0); _close_door(1); await get_tree().create_timer(1.6).timeout
+		"gaps": _intro_end(); _give_flare(false); _place_player(Vector3(0, 0, 102), PI); yaw = PI; await get_tree().create_timer(1.0).timeout
 		"playroom": _intro_end(); _give_flare(false); state = "flare"; _place_player(Vector3(0, 0, 104), PI); await get_tree().create_timer(1.0).timeout
 	get_viewport().get_texture().get_image().save_png(shot); get_tree().quit()
