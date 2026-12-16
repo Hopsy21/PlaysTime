@@ -92,6 +92,7 @@ func _build_world() -> void:
 
 	_night_details(f)
 	_add_stars()
+	_season_decor()
 	var st: AudioStreamMP3 = MUSIC.duplicate(); st.loop = true
 	music = AudioStreamPlayer.new(); music.stream = st; music.bus = "Music"
 	music.volume_db = 0.0 - 30.0
@@ -102,6 +103,138 @@ func _build_world() -> void:
 	cam.fov = 62
 	add_child(cam)
 	cam.make_current()
+
+# ---------------- SEZÓNNÍ VÝZDOBA: říjen = Halloween, prosinec = Vánoce ----------------
+func _season() -> String:
+	for a in OS.get_cmdline_user_args(): if a.begins_with("--season="): return a.substr(9)
+	var m: int = Time.get_date_dict_from_system().month
+	return "halloween" if m == 10 else ("christmas" if m == 12 else "")
+
+func _season_decor() -> void:
+	var se := _season()
+	if se == "": return
+	var root := Node3D.new(); root.name = "SeasonDecor"; add_child(root)
+	var rng := RandomNumberGenerator.new(); rng.seed = 79
+	var cols: Array = [Color("#ff2a2a"), Color("#2aff5a"), Color("#ffd02a"), Color("#3a8aff")] if se == "christmas" else [Color("#ff7a10"), Color("#9a3aff"), Color("#ff9a2a")]
+	# světelné řetězy po hraně střechy a po fasádě (prověšené)
+	var bulbs := MultiMesh.new(); bulbs.transform_format = MultiMesh.TRANSFORM_3D; bulbs.use_colors = true
+	var sm := SphereMesh.new(); sm.radius = 0.16; sm.height = 0.32; sm.radial_segments = 6; sm.rings = 3
+	var bm := StandardMaterial3D.new(); bm.vertex_color_use_as_albedo = true; bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.material = bm; bulbs.mesh = sm
+	var pts: Array = []
+	for row in [[18.2, -11.0, 11.0, 22], [12.5, -11.0, 11.0, 6], [6.5, -11.0, 11.0, 6], [10.2, -43.0, -11.0, 8], [10.2, 11.0, 43.0, 8]]:
+		var seg: int = row[3]; var n_per := 9
+		for sgi in seg:
+			for k in n_per:
+				var u := (sgi + float(k) / n_per) / seg; var x: float = lerpf(row[1], row[2], u)
+				var sag := sin(float(k) / n_per * PI) * 0.55
+				pts.append(Vector3(x, row[0] - sag, -0.35))
+	bulbs.instance_count = pts.size()
+	for i in pts.size():
+		bulbs.set_instance_transform(i, Transform3D(Basis(), pts[i])); bulbs.set_instance_color(i, cols[i % cols.size()] * 2.2)
+	var bmi := MultiMeshInstance3D.new(); bmi.multimesh = bulbs; root.add_child(bmi)
+	set_meta("bulbs", bulbs); set_meta("bulb_cols", cols)
+	for x in [-8.0, 0.0, 8.0]:
+		var l := OmniLight3D.new(); l.light_color = cols[0] if se == "halloween" else Color("#ffb0b0"); l.light_energy = 1.6; l.omni_range = 10; root.add_child(l); l.position = Vector3(x, 15, -2.5)
+	if se == "christmas": _xmas(root, rng)
+	else: _halloween(root, rng)
+
+func _xmas(root: Node3D, rng: RandomNumberGenerator) -> void:
+	# stromek před továrnou
+	var tree := Node3D.new(); root.add_child(tree); tree.position = Vector3(-7.5, 0, -6)
+	var gm := StandardMaterial3D.new(); gm.albedo_color = Color("#0f4a22"); gm.roughness = 0.9
+	var trunk := MeshInstance3D.new(); var tc := CylinderMesh.new(); tc.top_radius = 0.3; tc.bottom_radius = 0.35; tc.height = 1.2; trunk.mesh = tc; trunk.position.y = 0.6
+	var tm := StandardMaterial3D.new(); tm.albedo_color = Color("#4a2a14"); trunk.material_override = tm; tree.add_child(trunk)
+	for i in 4:
+		var c := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.05; cm.bottom_radius = 2.6 - i * 0.55; cm.height = 2.4
+		c.mesh = cm; c.material_override = gm; c.position.y = 1.9 + i * 1.5; tree.add_child(c)
+		for k in 8:
+			var a := k * TAU / 8 + i; var r: float = (2.6 - i * 0.55) * 0.8
+			var o := MeshInstance3D.new(); var om := SphereMesh.new(); om.radius = 0.17; om.height = 0.34; o.mesh = om
+			var col: Color = [Color("#ff2a2a"), Color("#ffd02a"), Color("#3a8aff"), Color("#e0e0ff")][(k + i) % 4]
+			o.material_override = _glow_mat(col, 2.5); o.position = Vector3(cos(a) * r, 1.1 + i * 1.5, sin(a) * r); tree.add_child(o)
+	var star := MeshInstance3D.new(); var stm := PrismMesh.new(); stm.size = Vector3(0.8, 0.8, 0.2); star.mesh = stm
+	star.material_override = _glow_mat(Color("#ffd84a"), 5.0); star.position.y = 7.9; tree.add_child(star); set_meta("star", star)
+	var sl := OmniLight3D.new(); sl.light_color = Color("#ffd8a0"); sl.light_energy = 2.5; sl.omni_range = 9; sl.position.y = 4; tree.add_child(sl)
+	# věnec nad dveřmi
+	var wr := MeshInstance3D.new(); var tor := TorusMesh.new(); tor.inner_radius = 0.9; tor.outer_radius = 1.4; wr.mesh = tor
+	wr.material_override = gm; wr.rotation.x = PI / 2; wr.position = Vector3(0, 6.2, -0.4); root.add_child(wr)
+	var bow := MeshInstance3D.new(); var bx := BoxMesh.new(); bx.size = Vector3(0.9, 0.4, 0.15); bow.mesh = bx
+	bow.material_override = _glow_mat(Color("#d01020"), 1.2); bow.position = Vector3(0, 5.0, -0.5); root.add_child(bow)
+	# dárky
+	for i in 5:
+		var g := MeshInstance3D.new(); var gb := BoxMesh.new(); var sz := rng.randf_range(0.5, 1.0); gb.size = Vector3(sz, sz * 0.8, sz); g.mesh = gb
+		var gc: Color = [Color("#c01830"), Color("#1a7a3a"), Color("#2a5ad0"), Color("#d0a020"), Color("#8a2ad0")][i]
+		var gmm := StandardMaterial3D.new(); gmm.albedo_color = gc; g.material_override = gmm
+		g.position = Vector3(-7.5 + cos(i * 1.3) * 2.2, sz * 0.4, -6 + sin(i * 1.3) * 2.2 - 0.6); g.rotation.y = i; root.add_child(g)
+	# sníh: padající + závěje
+	var p := CPUParticles3D.new(); p.amount = 700 if Settings.quality > 0 else 250; p.lifetime = 9.0; p.preprocess = 9.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; p.emission_box_extents = Vector3(45, 1, 35)
+	p.direction = Vector3(0, -1, 0); p.spread = 15; p.gravity = Vector3(0.4, -1.2, 0); p.initial_velocity_min = 0.5; p.initial_velocity_max = 1.2
+	var pm := QuadMesh.new(); pm.size = Vector2(0.12, 0.12); var sm2 := StandardMaterial3D.new(); sm2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm2.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED; sm2.albedo_color = Color(1, 1, 1, 0.9); sm2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; pm.material = sm2
+	p.mesh = pm; p.position = Vector3(0, 25, -8); root.add_child(p)
+	var snow := MeshInstance3D.new(); var pl := PlaneMesh.new(); pl.size = Vector2(150, 140); snow.mesh = pl
+	var snm := StandardMaterial3D.new(); snm.albedo_color = Color(0.85, 0.9, 1.0, 0.55); snm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; snm.roughness = 1.0
+	snow.material_override = snm; snow.position.y = 0.03; root.add_child(snow)
+	var roof := MeshInstance3D.new(); var rb := BoxMesh.new(); rb.size = Vector3(22.8, 0.35, 23); roof.mesh = rb
+	var rm := StandardMaterial3D.new(); rm.albedo_color = Color("#e8f0ff"); roof.material_override = rm; roof.position = Vector3(0, 18.65, 11); root.add_child(roof)
+	for x in [-27.0, 27.0]:
+		var wr2 := MeshInstance3D.new(); var wb := BoxMesh.new(); wb.size = Vector3(32.5, 0.3, 24.5); wr2.mesh = wb; wr2.material_override = rm; wr2.position = Vector3(x, 10.5, 13); root.add_child(wr2)
+
+func _halloween(root: Node3D, rng: RandomNumberGenerator) -> void:
+	world_env.fog_light_color = Color("#2a1430"); world_env.fog_density = 0.013
+	# dýně se svítícím obličejem
+	var pk := StandardMaterial3D.new(); pk.albedo_color = Color("#e0600a"); pk.roughness = 0.7
+	var face := _glow_mat(Color("#ffc040"), 4.0)
+	var spots := [Vector3(-3.2, 0, -3.5), Vector3(3.2, 0, -3.5), Vector3(-6.5, 0, -5), Vector3(6.8, 0, -4.6), Vector3(-9, 0, -7), Vector3(9.5, 0, -6.5), Vector3(-1.8, 0, -4.2)]
+	var flick: Array = []
+	for i in spots.size():
+		var pv := Node3D.new(); root.add_child(pv); pv.position = spots[i]; pv.rotation.y = PI + rng.randf_range(-0.4, 0.4)
+		var sz := rng.randf_range(1.5, 2.3); pv.scale = Vector3.ONE * sz
+		var b := MeshInstance3D.new(); var sp := SphereMesh.new(); sp.radius = 0.6; sp.height = 0.95; b.mesh = sp; b.material_override = pk; b.position.y = 0.45; pv.add_child(b)
+		var st := MeshInstance3D.new(); var cy := CylinderMesh.new(); cy.top_radius = 0.06; cy.bottom_radius = 0.09; cy.height = 0.25; st.mesh = cy
+		var stm := StandardMaterial3D.new(); stm.albedo_color = Color("#3a5a1a"); st.material_override = stm; st.position.y = 0.98; pv.add_child(st)
+		for e in [-1.0, 1.0]:
+			var eye := MeshInstance3D.new(); var pr := PrismMesh.new(); pr.size = Vector3(0.2, 0.18, 0.05); eye.mesh = pr; eye.material_override = face
+			eye.position = Vector3(e * 0.2, 0.6, -0.57); pv.add_child(eye)
+		var mouth := MeshInstance3D.new(); var mb := BoxMesh.new(); mb.size = Vector3(0.45, 0.09, 0.05); mouth.mesh = mb; mouth.material_override = face
+		mouth.position = Vector3(0, 0.33, -0.55); pv.add_child(mouth)
+		var l := OmniLight3D.new(); l.light_color = Color("#ff8a20"); l.light_energy = 1.4; l.omni_range = 3.5; l.position = Vector3(0, 0.5, -0.8); pv.add_child(l); flick.append(l)
+	set_meta("pumpkin_lights", flick)
+	# netopýři kroužící kolem továrny
+	var bats: Array = []
+	var bmat := StandardMaterial3D.new(); bmat.albedo_color = Color("#0a0608"); bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for i in 14:
+		var bat := Node3D.new(); root.add_child(bat)
+		for w in [-1.0, 1.0]:
+			var wing := MeshInstance3D.new(); var pr := PrismMesh.new(); pr.size = Vector3(0.9, 0.35, 0.04); wing.mesh = pr; wing.material_override = bmat
+			wing.position.x = w * 0.42; wing.rotation.z = PI; bat.add_child(wing)
+		bats.append([bat, rng.randf_range(0, TAU), rng.randf_range(9, 20), rng.randf_range(14, 26), rng.randf_range(0.25, 0.55)])
+	set_meta("bats", bats)
+	# pavučiny v rozích fasády
+	var web := StandardMaterial3D.new(); web.albedo_color = Color(0.85, 0.85, 0.9, 0.5); web.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; web.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for c in [Vector3(-10.9, 17.9, -0.1), Vector3(10.9, 17.9, -0.1)]:
+		for k in 6:
+			var th := MeshInstance3D.new(); var bx := BoxMesh.new(); bx.size = Vector3(3.2, 0.03, 0.03); th.mesh = bx; th.material_override = web
+			th.position = c + Vector3(-signf(c.x) * 1.3 * cos(k * 0.3), -1.3 * sin(k * 0.3), -0.05); th.rotation.z = -signf(c.x) * (k * 0.3) * -1.0; root.add_child(th)
+
+func _season_tick(t: float) -> void:
+	if has_meta("bulbs"):
+		var mm: MultiMesh = get_meta("bulbs"); var cols: Array = get_meta("bulb_cols")
+		var ph := int(t * 2.0)
+		if ph != int(get_meta("bulb_ph", -1)):
+			set_meta("bulb_ph", ph)
+			for i in mm.instance_count: mm.set_instance_color(i, cols[(i + ph) % cols.size()] * (2.4 if (i + ph) % 3 != 0 else 0.6))
+	if has_meta("star"): (get_meta("star") as Node3D).rotation.y = t * 0.8
+	if has_meta("pumpkin_lights"):
+		for i in get_meta("pumpkin_lights").size(): get_meta("pumpkin_lights")[i].light_energy = 1.2 + sin(t * 9.0 + i * 2.1) * 0.25 + randf() * 0.2
+	if has_meta("bats"):
+		for b in get_meta("bats"):
+			var a: float = b[1] + t * b[4]; var bat: Node3D = b[0]
+			bat.position = Vector3(cos(a) * b[3], b[2] + sin(t * 1.3 + b[1]) * 1.5, 8.0 + sin(a) * b[3])
+			bat.rotation.y = -a; bat.scale.y = 1.0
+			for w in bat.get_children(): w.rotation.x = sin(t * 18.0 + b[1]) * 0.7
 
 func _glow_mat(c: Color, e := 2.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.albedo_color = c; m.emission_enabled = true; m.emission = c; m.emission_energy_multiplier = e
@@ -179,7 +312,7 @@ func _add_smoke(at: Node3D) -> void:
 	at.add_child(p)
 
 func _process(dt: float) -> void:
-	t += dt
+	t += dt; _season_tick(t)
 	intro = minf(intro + dt / 4.0, 1.0)
 	var k := ease(intro, -2.2)
 	# pomalá „filmová“ kamera kolem vchodu, na začátku nájezd z dálky
