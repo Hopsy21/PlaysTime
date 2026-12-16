@@ -38,4 +38,5 @@ textures/vram_compression/import_etc2_astc=true
 
 [internationalization]
 
+locale/fallback="en"
 locale/translations=PackedStringArray("res://lang/translations.en.translation", "res://lang/translations.cs.translation", "res://lang/translations.de.translation", "res://lang/translations.ru.translation", "res://lang/translations.es.translation")

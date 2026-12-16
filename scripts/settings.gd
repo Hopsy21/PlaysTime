@@ -17,7 +17,7 @@ const EXTRA_DEFAULTS := {
 	"res_scale": 0.8, "fps_limit": 1, "fov": 70.0, "shadows": 1, "head_bob": 1, "film_grain": 1, "colorblind": 0,
 	"sfx_volume": 0.8, "voice_volume": 0.9, "ambience_volume": 0.7, "mute_background": 1,
 	"subtitles": 1, "subtitle_size": 1, "subtitle_bg": 1,
-	"difficulty": 1, "jumpscare": 2, "hints": 1, "crosshair": 1, "autosave": 1, "camera_shake": 1.0,
+	"difficulty": 1, "jumpscare": 2, "hints": 1, "crosshair": 1, "autosave": 1, "camera_shake": 1.0, "events": 1,
 }
 var extra := EXTRA_DEFAULTS.duplicate()
 func g(k: String): return extra.get(k, EXTRA_DEFAULTS.get(k))

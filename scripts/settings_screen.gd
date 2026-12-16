@@ -99,6 +99,7 @@ func show_cat(i: int) -> void:
 				func(): return Settings.vhs, func(v): Settings.vhs = v)
 			_ex_choice("FILM GRAIN", "Subtle noise over the picture.", OO, "film_grain")
 			_ex_choice("HEAD BOB", "Camera moves slightly while walking.", OO, "head_bob")
+			_ex_choice("HOLIDAY EVENTS", "Holiday decorations in the menu: Halloween, Christmas, New Year's Eve, Easter.", OO, "events")
 			_ex_slider("CAMERA SHAKE", "Strength of camera shake during chases and jumpscares.", 0.0, 1.0, "camera_shake")
 			_slider("BRIGHTNESS", "Make the dark factory easier – or harder – to see.", 0.5, 1.5,
 				func(): return Settings.brightness, func(v): Settings.brightness = v)
