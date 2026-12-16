@@ -171,6 +171,18 @@ func _set_crouch(on: bool) -> void:
 	cap.height = 0.9 if on else 1.7; player.get_node("Shape").position.y = cap.height / 2.0
 	if crouch_btn: crouch_btn.text = "STAND" if on else "CROUCH"
 
+var step_acc := 0.9
+var foot_players: Array = []
+func _foot(n: String, db: float) -> void:
+	if foot_players.is_empty():
+		for k in 3:
+			var ap := AudioStreamPlayer.new(); ap.bus = "SFX"; add_child(ap); foot_players.append(ap)
+	var ap: AudioStreamPlayer = foot_players[0]
+	for a in foot_players:
+		if not a.playing: ap = a; break
+	ap.stream = load("res://assets/audio/sfx/steps/" + n + ".ogg")
+	ap.volume_db = db; ap.pitch_scale = randf_range(0.9, 1.1); ap.play()
+
 func _physics_process(dt: float) -> void:
 	t += dt
 	shot_cd = maxf(shot_cd - dt, 0.0)
@@ -191,7 +203,9 @@ func _physics_process(dt: float) -> void:
 	player.velocity.x = lerpf(player.velocity.x, tv.x, minf(dt * acc, 1.0)); player.velocity.z = lerpf(player.velocity.z, tv.z, minf(dt * acc, 1.0))
 	if player.is_on_floor():
 		player.velocity.y = -0.5
-		if jump_req and not crouch and controls_on: player.velocity.y = 4.6   # malý skok
+		if jump_req and not crouch and controls_on:
+			player.velocity.y = 4.6   # malý skok
+			_foot("jump", 0.0)
 	else:
 		player.velocity.y -= 14.0 * dt
 	jump_req = false
@@ -206,7 +220,18 @@ func _physics_process(dt: float) -> void:
 	var target_h := 0.75 if crouch else 1.6
 	var bob := sin(t * 9.0) * 0.035 * minf(move.length(), 1.0) * float(Settings.g("head_bob"))
 	if state == "end": return
-	if player.is_on_floor() and not was_floor: land_dip = 0.12   # dopad po skoku
+	if player.is_on_floor() and not was_floor:
+		land_dip = 0.12   # dopad po skoku
+		_foot("land", 0.0)
+	# kroky
+	var hs := Vector2(player.velocity.x, player.velocity.z).length()
+	if player.is_on_floor() and hs > 0.6:
+		step_acc += hs * dt
+		if step_acc > (0.75 if crouch else 1.55):
+			step_acc = 0.0
+			_foot("step%d" % randi_range(1, 6), -9.0 if crouch else -3.0)
+	else:
+		step_acc = 0.9
 	was_floor = player.is_on_floor()
 	land_dip = lerpf(land_dip, 0.0, minf(dt * 9.0, 1.0))
 	cam.position.y = lerpf(cam.position.y, target_h - land_dip, minf(dt * 8.0, 1.0)) + bob * 0.2

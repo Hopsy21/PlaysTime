@@ -52,10 +52,8 @@ func _ready() -> void:
 	_corner(ammo_label, Settings.g("left_handed") != 1, Vector2(-250, -64)); hud.get_child(0).add_child(ammo_label)
 	_build_switch_btn()
 	for l in hud.get_child(0).get_children(): if l is Label and l.text.contains("CH.1"): l.text = "PLAY ▶   CH.2"
-	for n in ["Twiny_Greet"]:
-		twiny_glimpse = load("res://assets/models/%s.glb" % n).instantiate(); add_child(twiny_glimpse)
-		twiny_glimpse.position = _mpos("Playroom_Enemy_Spawn", Vector3(6, 0, 128)); twiny_glimpse.scale = Vector3.ONE * 0.62
-		twiny_glimpse.rotation.y = PI; twiny_glimpse.visible = false
+	twiny_glimpse = TwinyRig.new(); add_child(twiny_glimpse)
+	twiny_glimpse.position = Vector3(-1.5, -50, 14); twiny_glimpse.visible = false; twiny_glimpse.process_mode = Node.PROCESS_MODE_DISABLED
 
 # ---------------------------------------------------------------- svět
 func _scan_map() -> void:
@@ -381,18 +379,22 @@ func _close_door(i: int) -> void:
 # ---------------------------------------------------------------- příběh: Twiny si nás pamatuje z roku 1990
 func _twiny_friend() -> void:
 	state = "twiny_seen"
-	twiny_glimpse.visible = true; twiny_glimpse.position = Vector3(-1.5, 0, 14.0); twiny_glimpse.rotation.y = 0.0   # u Flare MK, čelem k hráči
-	twiny_glimpse.scale = Vector3.ONE * 0.01; create_tween().tween_property(twiny_glimpse, "scale", Vector3.ONE * 0.62, 0.5).set_trans(Tween.TRANS_BACK)
+	var tr: TwinyRig = twiny_glimpse
+	tr.process_mode = Node.PROCESS_MODE_INHERIT
+	tr.visible = true; tr.position = Vector3(-1.5, 0.05, 14.0)   # u Flare MK, čelem k hráči
+	var fp := player.global_position - tr.global_position; tr.rotation.y = atan2(-fp.x, -fp.z)
+	tr.pose = "wave"
 	var tl := OmniLight3D.new(); tl.light_color = Color("#ff9ad8"); tl.light_energy = 1.2; tl.omni_range = 5; twiny_glimpse.add_child(tl); tl.position = Vector3(0, 2.5, 1)
 	_vhs_glitch(0.5)
 	_subtitle("TWINY", "Wait... I know you! You were here before... in 1990!", 4.0)
 	_subtitle("TWINY", "Everyone else is gone. But you came back. I'll help you!", 4.0, 4.2)
 	_subtitle("TWINY", "The train at the station still works. Go, I'll meet you there!", 4.0, 8.6)
 	_objective("Reach the train station.")
+	get_tree().create_timer(3.5).timeout.connect(func(): if tr.pose == "wave": tr.pose = "idle")
 	await get_tree().create_timer(12.5).timeout
-	var tw := create_tween(); tw.tween_property(twiny_glimpse, "position:z", 40.0, 3.0); tw.parallel().tween_property(twiny_glimpse, "rotation:y", PI, 0.4)
-	await tw.finished
-	twiny_glimpse.visible = false; state = "twiny_gone"
+	tr.walk_to([Vector3(-11, 0, 17), Vector3(-11, 0, 24), Vector3(0, 0, 36), Vector3(0, 0, 41)])
+	await tr.arrived
+	tr.visible = false; tr.process_mode = Node.PROCESS_MODE_DISABLED; state = "twiny_gone"
 
 func _twiny_burn_offscreen() -> void:
 	# Prototyp ho napadne mimo obraz – slyšíme jen křik a vidíme záblesk ohně
@@ -634,6 +636,7 @@ func _debug_hooks() -> void:
 		"inspect": _intro_end(); _give_flare(true); await get_tree().create_timer(2.0).timeout
 		"hint": _intro_end(); _give_flare(false); _switch_hint(); await get_tree().create_timer(1.0).timeout
 		"twiny": _intro_end(); _give_flare(false); state = "flare"; yaw = PI; pitch = 0.05; set_meta("hint_done", true); await get_tree().create_timer(2.0).timeout
+		"twinywalk": _intro_end(); _give_flare(false); state = "flare"; yaw = PI + 0.5; pitch = 0.05; set_meta("hint_done", true); await get_tree().create_timer(15.5).timeout
 		"switch": _intro_end(); _give_flare(false); _switch_to("electro"); await get_tree().create_timer(0.2).timeout
 		"fire": _intro_end(); _give_flare(false); pitch = 0.1; _fire(); await get_tree().create_timer(0.6).timeout
 		"boss": _intro_end(); _give_flare(false); state = "twiny_gone"; _place_player(Vector3(0, 0, 191), PI); await get_tree().create_timer(4.0).timeout
