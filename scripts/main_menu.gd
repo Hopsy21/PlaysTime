@@ -78,7 +78,8 @@ func _build_world() -> void:
 	add_child(sun)
 
 	var se := _season()
-	var f: Node3D = (load("res://assets/models/season/Menu_Factory_Christmas.glb") if se == "christmas" else load("res://assets/models/season/Menu_Factory_Halloween.glb") if se == "halloween" else FACTORY).instantiate()
+	var files := {"christmas": "Christmas", "halloween": "Halloween", "newyear": "NewYear", "easter": "Easter"}
+	var f: Node3D = (load("res://assets/models/season/Menu_Factory_%s.glb" % files[se]) if files.has(se) else FACTORY).instantiate()
 	add_child(f); set_meta("factory", f)
 	# statický kouř z GLB nahradíme animovanými částicemi
 	for n in f.find_children("Smoke_Puff*", "", true, false): n.visible = false
@@ -108,8 +109,25 @@ func _build_world() -> void:
 # ---------------- SEZÓNNÍ VÝZDOBA: říjen = Halloween, prosinec = Vánoce ----------------
 func _season() -> String:
 	for a in OS.get_cmdline_user_args(): if a.begins_with("--season="): return a.substr(9)
-	var m: int = Time.get_date_dict_from_system().month
-	return "halloween" if m == 10 else ("christmas" if m == 12 else "")
+	var d := Time.get_date_dict_from_system(); var m: int = d.month; var day: int = d.day
+	if (m == 12 and day >= 29) or (m == 1 and day <= 2): return "newyear"
+	if m == 12: return "christmas"
+	if m == 10: return "halloween"
+	# Velikonoce: týden před Velikonoční nedělí až Velikonoční pondělí
+	var es := _easter_sunday(d.year)
+	var doy := _doy(d.year, m, day); var edoy := _doy(d.year, es.x, es.y)
+	if doy >= edoy - 7 and doy <= edoy + 1: return "easter"
+	return ""
+
+func _easter_sunday(y: int) -> Vector2i:   # anonymní gregoriánský algoritmus
+	var a := y % 19; var b := y / 100; var c := y % 100; var dd := b / 4; var e := b % 4
+	var f := (b + 8) / 25; var g := (b - f + 1) / 3; var h := (19 * a + b - dd - g + 15) % 30
+	var i := c / 4; var k := c % 4; var l := (32 + 2 * e + 2 * i - h - k) % 7; var mm := (a + 11 * h + 22 * l) / 451
+	var month := (h + l - 7 * mm + 114) / 31; var day := ((h + l - 7 * mm + 114) % 31) + 1
+	return Vector2i(month, day)
+
+func _doy(y: int, m: int, d: int) -> int:
+	return int(Time.get_unix_time_from_datetime_dict({"year": y, "month": m, "day": d, "hour": 12}) / 86400)
 
 func _season_decor() -> void:
 	var se := _season()
@@ -121,8 +139,8 @@ func _season_decor() -> void:
 	var groups := [{}, {}, {}]; var gi := 0
 	for m in f.find_children("*", "MeshInstance3D", true, false):
 		var n := String(m.name)
-		var is_bulb := n.contains("Lights_Bulb")
-		var glow := is_bulb or n.contains("Flame") or n.contains("Candle") or n.contains("_Eye") and n.begins_with("Hw_Pumpkin") or n.contains("Face") or n.contains("Corner_Light") or n.contains("Lantern_Glass")
+		var is_bulb := n.contains("Bulb")
+		var glow := is_bulb or n.contains("Flame") or n.contains("Candle") or n.contains("Face") and not n.contains("Clock") or n.contains("Corner_Light") or n.contains("Lantern_Glass") or n.contains("Sign2027_Seg") or n.contains("_Star") or n.contains("Sparkler") or n.contains("SpotLens")
 		if not glow: continue
 		var src: Material = m.get_active_material(0)
 		var col := Color.WHITE
@@ -144,8 +162,69 @@ func _season_decor() -> void:
 	for ap in f.find_children("*", "AnimationPlayer", true, false):
 		for an in ap.get_animation_list(): ap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
 		for an in ap.get_animation_list(): if an != "RESET": ap.play(an)
-	if se == "christmas": _xmas(root)
-	else: _halloween(root)
+	match se:
+		"christmas": _xmas(root)
+		"halloween": _halloween(root)
+		"newyear": _xmas(root); _newyear(root)
+		"easter": _easter(root)
+
+func _newyear(root: Node3D) -> void:
+	sun.light_energy = 0.25
+	# číslice 2027 v modelu nemají všechny segmenty → nahradíme svítícím nápisem
+	var f: Node = get_meta("factory")
+	var segs := f.find_children("Sil_Sign2027_Seg*", "MeshInstance3D", true, false)
+	if segs.size() > 0:
+		var c := Vector3.ZERO
+		for m in segs: c += (m as Node3D).global_position; (m as Node3D).visible = false
+		c /= segs.size()
+		for m in f.find_children("Sil_Sign2027_Bulb*", "MeshInstance3D", true, false): (m as Node3D).visible = false
+		var lb := Label3D.new(); var dt := Time.get_date_dict_from_system(); lb.text = str(dt.year + 1 if dt.month == 12 else dt.year); lb.font = VHS_FONT; lb.font_size = 420; lb.pixel_size = 0.01
+		lb.modulate = Color(1.0, 0.85, 0.3) * 2.2; lb.outline_size = 0; lb.shaded = false; lb.double_sided = false
+		root.add_child(lb); lb.global_position = c + Vector3(0, 0.4, -0.4); lb.rotation.y = PI
+	# ohňostroj za továrnou: výbuchy v náhodných barvách a místech
+	var bursts: Array = []
+	for i in 5:
+		var p := CPUParticles3D.new(); p.one_shot = true; p.emitting = false; p.amount = 90 if Settings.quality > 0 else 45; p.lifetime = 1.8; p.explosiveness = 1.0
+		p.direction = Vector3.UP; p.spread = 180; p.initial_velocity_min = 7; p.initial_velocity_max = 10; p.gravity = Vector3(0, -3, 0); p.damping_min = 2; p.damping_max = 3
+		var qm := QuadMesh.new(); qm.size = Vector2(0.35, 0.35); var mt := StandardMaterial3D.new(); mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mt.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED; mt.vertex_color_use_as_albedo = true; mt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; qm.material = mt; p.mesh = qm
+		var gr := Gradient.new(); gr.set_color(0, Color(1, 1, 1, 1)); gr.set_color(1, Color(1, 1, 1, 0)); p.color_ramp = gr
+		var fl := OmniLight3D.new(); fl.omni_range = 40; fl.light_energy = 0.0; p.add_child(fl)
+		root.add_child(p); bursts.append(p)
+	set_meta("fw", bursts); set_meta("fw_next", 0.5)
+	# konfety před vchodem
+	var c := CPUParticles3D.new(); c.amount = 220 if Settings.quality > 0 else 90; c.lifetime = 7.0; c.preprocess = 7.0
+	c.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; c.emission_box_extents = Vector3(10, 0.5, 5)
+	c.direction = Vector3(0, -1, 0); c.spread = 30; c.gravity = Vector3(0, -0.8, 0); c.initial_velocity_min = 0.3; c.initial_velocity_max = 0.8
+	c.angular_velocity_min = -200; c.angular_velocity_max = 200
+	var cq := QuadMesh.new(); cq.size = Vector2(0.12, 0.07); var cm := StandardMaterial3D.new(); cm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; cm.vertex_color_use_as_albedo = true; cm.cull_mode = BaseMaterial3D.CULL_DISABLED; cq.material = cm; c.mesh = cq
+	var cg := Gradient.new(); cg.offsets = PackedFloat32Array([0, 0.25, 0.5, 0.75, 1]); cg.colors = PackedColorArray([Color("#ffd02a"), Color("#ff3a6a"), Color("#3aa0ff"), Color("#c0c0c0"), Color("#5aff7a")])
+	c.color_initial_ramp = cg; c.position = Vector3(0, 9, -6); root.add_child(c)
+
+func _easter(root: Node3D) -> void:
+	world_env.fog_light_color = Color("#2a2440")
+	sun.light_energy = 0.9; sun.light_color = Color("#c8d8ff")
+	for x in [-8.0, 0.0, 8.0]:
+		var l := OmniLight3D.new(); l.light_color = Color("#fff0e0"); l.light_energy = 1.6; l.omni_range = 12; root.add_child(l); l.position = Vector3(x, 4, -6)
+	# padající růžové okvětní lístky
+	var p := CPUParticles3D.new(); p.amount = 500 if Settings.quality > 0 else 180; p.lifetime = 12.0; p.preprocess = 12.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; p.emission_box_extents = Vector3(40, 1, 30)
+	p.direction = Vector3(1, -1, 0); p.spread = 30; p.gravity = Vector3(0.4, -0.5, 0); p.initial_velocity_min = 0.5; p.initial_velocity_max = 1.2
+	p.angular_velocity_min = -120; p.angular_velocity_max = 120
+	var q := QuadMesh.new(); q.size = Vector2(0.16, 0.11); var m := StandardMaterial3D.new(); m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.albedo_color = Color("#ffb8d8"); m.cull_mode = BaseMaterial3D.CULL_DISABLED; q.material = m
+	p.mesh = q; p.position = Vector3(0, 22, -8); root.add_child(p)
+	# motýli
+	var bf: Array = []
+	for i in 10:
+		var b := Node3D.new(); root.add_child(b)
+		var col: Color = [Color("#ffd02a"), Color("#ff8ac0"), Color("#8ad0ff"), Color("#b08aff"), Color("#8affc0")][i % 5]
+		var wm := StandardMaterial3D.new(); wm.albedo_color = col; wm.cull_mode = BaseMaterial3D.CULL_DISABLED; wm.emission_enabled = true; wm.emission = col; wm.emission_energy_multiplier = 0.4
+		for w in [-1.0, 1.0]:
+			var pv := Node3D.new(); b.add_child(pv)
+			var wing := MeshInstance3D.new(); var pq := QuadMesh.new(); pq.size = Vector2(0.28, 0.22); wing.mesh = pq; wing.material_override = wm
+			wing.position.x = w * 0.15; wing.rotation.x = -PI / 2; pv.add_child(wing)
+		bf.append([b, randf() * TAU, randf_range(1.5, 6.0), randf_range(-9.0, 9.0), randf_range(0.4, 0.9)])
+	set_meta("butterflies", bf)
 
 func _xmas(root: Node3D) -> void:
 	world_env.fog_light_color = Color("#1c2238")
@@ -165,6 +244,23 @@ func _halloween(root: Node3D) -> void:
 		var l := OmniLight3D.new(); l.light_color = Color("#ff8a30"); l.light_energy = 1.4; l.omni_range = 10; root.add_child(l); l.position = Vector3(x, 2.5, -6)
 
 func _season_tick(t: float) -> void:
+	if has_meta("fw"):
+		var nx: float = get_meta("fw_next") - get_process_delta_time()
+		if nx <= 0.0:
+			nx = randf_range(0.6, 1.6)
+			var fws: Array = get_meta("fw"); var p: CPUParticles3D = fws[randi() % fws.size()]
+			var col: Color = [Color("#ffd02a"), Color("#ff3a6a"), Color("#3aa0ff"), Color("#ffffff"), Color("#5aff7a"), Color("#c06aff")][randi() % 6]
+			p.position = Vector3(randf_range(-30, 30), randf_range(26, 40), randf_range(25, 45)); p.color = col * 1.6
+			p.restart(); p.emitting = true
+			var fl: OmniLight3D = p.get_child(0); fl.light_color = col; fl.light_energy = 3.0
+			create_tween().tween_property(fl, "light_energy", 0.0, 0.8)
+		set_meta("fw_next", nx)
+	if has_meta("butterflies"):
+		for b in get_meta("butterflies"):
+			var a: float = b[1] + t * b[4]; var n: Node3D = b[0]
+			n.position = Vector3(b[3] + sin(a) * 2.5, b[2] + sin(t * 2.0 + b[1]) * 0.6, -5.5 + cos(a * 1.3) * 2.0)
+			n.rotation.y = -a
+			for k in 2: n.get_child(k).rotation.z = (1.0 if k == 0 else -1.0) * sin(t * 16.0 + b[1]) * 0.9
 	if has_meta("bulb_groups"):
 		var gs: Array = get_meta("bulb_groups"); var ph := int(t * 2.0)
 		for g in 3:
