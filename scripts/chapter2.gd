@@ -417,8 +417,8 @@ func _start_boss2() -> void:
 	state = "boss"; twiny_hits = 0
 	if weapon != "flare": _switch_to("flare")
 	_close_door(3)
-	twiny = load("res://assets/models/Twiny_Crawl_OneLeg.glb").instantiate(); add_child(twiny)
-	twiny.scale = Vector3.ONE * 0.62; twiny.position = Vector3(-14, 0, 194)
+	twiny = TwinyCrawlRig.new(); add_child(twiny)
+	twiny.position = Vector3(-14, 2.5, 194)
 	var el := OmniLight3D.new(); el.light_color = Color("#ff3a10"); el.light_energy = 0.9; el.omni_range = 3.5; twiny.add_child(el); el.position = Vector3(0, 1, 0)
 	twiny_stun = 2.5; sfx_players.stinger.play(); _vhs_glitch(1.0); shake = 0.8
 	_subtitle("TWINY", "You left me... He burned me... because of YOU!", 3.5)
@@ -442,16 +442,17 @@ func _obj_boss() -> void:
 
 func _boss(dt: float) -> void:
 	if state != "boss" or not twiny: return
-	# plazení: trhavý pohyb + kymácení
-	var crawl := absf(sin(t * 5.0))
-	twiny.position.y = crawl * 0.08
-	twiny.rotation.z = sin(t * 5.0) * 0.12
+	# plazení: rig táhne tělo rukou – posun jen ve fázi tahu
+	var rig: TwinyCrawlRig = twiny
 	if twiny_stun > 0.0:
-		twiny_stun -= dt; twiny.position += twiny_vel * dt; twiny_vel = twiny_vel.lerp(Vector3.ZERO, dt * 4.0); return
+		twiny_stun -= dt; rig.stunned = maxf(rig.stunned, 0.1)
+		rig.velocity = twiny_vel + Vector3(0, -3, 0); rig.move_and_slide(); twiny_vel = twiny_vel.lerp(Vector3.ZERO, dt * 4.0); return
 	var to := player.global_position - twiny.global_position; to.y = 0
-	twiny.rotation.y = atan2(to.x, to.z)
-	var spd := (1.6 + twiny_hits * 0.08) * (0.4 + crawl)
-	twiny.position += to.normalized() * spd * dt
+	twiny.rotation.y = lerp_angle(twiny.rotation.y, atan2(to.x, to.z), minf(dt * 4.0, 1.0))
+	rig.move_k = minf(1.0, twiny_hits / 12.0)
+	var spd := (1.6 + twiny_hits * 0.08) * (0.25 + rig.pull * 2.2)
+	rig.velocity = to.normalized() * spd; rig.velocity.y = -3.0; rig.move_and_slide()
+	if OS.has_environment("CRW") and int(t * 2) != int((t - dt) * 2): print("CR ", twiny.global_position, " P ", player.global_position)
 	twiny.position.x = clampf(twiny.position.x, -24, 24); twiny.position.z = clampf(twiny.position.z, 187.5, 198.0)
 	if to.length() < 1.3: _jumpscare2()
 
@@ -640,6 +641,7 @@ func _debug_hooks() -> void:
 		"switch": _intro_end(); _give_flare(false); _switch_to("electro"); await get_tree().create_timer(0.2).timeout
 		"fire": _intro_end(); _give_flare(false); pitch = 0.1; _fire(); await get_tree().create_timer(0.6).timeout
 		"boss": _intro_end(); _give_flare(false); state = "twiny_gone"; _place_player(Vector3(0, 0, 191), PI); await get_tree().create_timer(4.0).timeout
+		"crawl": _intro_end(); _give_flare(false); state = "twiny_gone"; _place_player(Vector3(-2.5, 2.5, 192.2), PI / 2); yaw = PI / 2; pitch = -0.35; controls_on = false; await get_tree().create_timer(0.5).timeout; twiny.position = Vector3(-7.5, 2.5, 192.2); twiny_stun = 0; var dl := OmniLight3D.new(); dl.omni_range = 8; dl.light_energy = 2; add_child(dl); dl.global_position = Vector3(-4.5, 3.5, 192.2); await get_tree().create_timer(float(OS.get_environment("CRW") if OS.has_environment("CRW") else "5.0")).timeout
 		"train": _intro_end(); _give_flare(false); _train_ending(); await get_tree().create_timer(14.0).timeout
 		"fuse": _intro_end(); _give_flare(false); state = "twiny_gone"; _place_player(Vector3(3, 0, 136), PI); yaw = PI + 0.3; await get_tree().create_timer(1.0).timeout
 		"lab": _intro_end(); _give_flare(false); _place_player(Vector3(4, 0, 95), PI); yaw = PI * 0.5 + PI; await get_tree().create_timer(1.0).timeout

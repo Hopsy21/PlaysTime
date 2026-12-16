@@ -334,7 +334,7 @@ var meow_music: AudioStreamPlayer3D
 func _meow_button(p: Vector3) -> void:
 	meow_music = AudioStreamPlayer3D.new(); meow_music.stream = load("res://assets/audio/music/meow_theme.ogg")
 	meow_music.bus = "Music" if AudioServer.get_bus_index("Music") >= 0 else "SFX"
-	meow_music.unit_size = 9.0; meow_music.max_distance = 45.0; meow_music.volume_db = -2.0
+	meow_music.unit_size = 12.0; meow_music.max_distance = 60.0; meow_music.attenuation_filter_cutoff_hz = 9000.0; meow_music.panning_strength = 1.3; meow_music.volume_db = -2.0
 	add_child(meow_music); meow_music.global_position = _mpos("Meow_Spawn", p) + Vector3(0, 3, 0)
 	var glow := OmniLight3D.new(); glow.light_color = Color("#ff3355"); glow.omni_range = 1.6; glow.light_energy = 0.4
 	add_child(glow); glow.global_position = p + Vector3(0, 0.25, -0.3)
