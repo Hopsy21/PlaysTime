@@ -109,8 +109,9 @@ func _build_world() -> void:
 # ---------------- SEZÓNNÍ VÝZDOBA: říjen = Halloween, prosinec = Vánoce ----------------
 func _season() -> String:
 	for a in OS.get_cmdline_user_args(): if a.begins_with("--season="): return a.substr(9)
+	if int(Settings.g("events")) == 0: return ""
 	var d := Time.get_date_dict_from_system(); var m: int = d.month; var day: int = d.day
-	if (m == 12 and day >= 29) or (m == 1 and day <= 2): return "newyear"
+	if (m == 12 and day == 31) or (m == 1 and day == 1): return "newyear"
 	if m == 12: return "christmas"
 	if m == 10: return "halloween"
 	# Velikonoce: týden před Velikonoční nedělí až Velikonoční pondělí
@@ -437,7 +438,7 @@ func _vhs_base() -> float:
 
 func open_settings() -> void:
 	if settings_layer: return
-	var lang := Settings.language
+	var lang := Settings.language; var ev: int = int(Settings.g("events"))
 	settings_layer = CanvasLayer.new(); settings_layer.layer = 15; add_child(settings_layer)
 	ui.visible = false
 	var scr: Control = SettingsScreen.new(); settings_layer.add_child(scr)
@@ -447,7 +448,7 @@ func open_settings() -> void:
 		if a.begins_with("--tab="): scr.call_deferred("show_cat", int(a.substr(6)))
 	scr.closed.connect(func():
 		settings_layer.queue_free(); settings_layer = null; vhs_glitch(0.5); ui.visible = true
-		if Settings.language != lang: get_tree().reload_current_scene())
+		if Settings.language != lang or int(Settings.g("events")) != ev: get_tree().reload_current_scene())
 
 func _settings_changed() -> void:
 	if fps_label: fps_label.visible = Settings.show_fps
@@ -660,7 +661,9 @@ func _enter_tree() -> void:
 			var p := a.substr(7)
 			get_tree().create_timer(3.0).timeout.connect(func():
 				if args.has("--credits"): _open("credits")
-				if args.has("--settings"): open_settings()
+				if args.has("--settings"):
+					open_settings()
+					if args.has("--gfx"): (settings_layer.get_child(0) as Control).call("show_cat", 1); await get_tree().process_frame; var sc := settings_layer.find_children("*", "ScrollContainer", true, false); if sc.size() > 0: sc[0].scroll_vertical = 600
 				for b in args:
 					if b.begins_with("--chapter="):
 						_open_chapters(); chapsel.show_chapter(int(b.substr(10)) - 1)
