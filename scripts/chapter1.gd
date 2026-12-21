@@ -171,6 +171,18 @@ func _set_crouch(on: bool) -> void:
 	cap.height = 0.9 if on else 1.7; player.get_node("Shape").position.y = cap.height / 2.0
 	if crouch_btn: crouch_btn.text = "STAND" if on else "CROUCH"
 
+var step_acc := 0.9
+var foot_players: Array = []
+func _foot(n: String, db: float) -> void:
+	if foot_players.is_empty():
+		for k in 3:
+			var ap := AudioStreamPlayer.new(); ap.bus = "SFX"; add_child(ap); foot_players.append(ap)
+	var ap: AudioStreamPlayer = foot_players[0]
+	for a in foot_players:
+		if not a.playing: ap = a; break
+	ap.stream = load("res://assets/audio/sfx/steps/" + n + ".ogg")
+	ap.volume_db = db; ap.pitch_scale = randf_range(0.9, 1.1); ap.play()
+
 func _physics_process(dt: float) -> void:
 	t += dt
 	shot_cd = maxf(shot_cd - dt, 0.0)
@@ -191,7 +203,9 @@ func _physics_process(dt: float) -> void:
 	player.velocity.x = lerpf(player.velocity.x, tv.x, minf(dt * acc, 1.0)); player.velocity.z = lerpf(player.velocity.z, tv.z, minf(dt * acc, 1.0))
 	if player.is_on_floor():
 		player.velocity.y = -0.5
-		if jump_req and not crouch and controls_on: player.velocity.y = 4.6   # malý skok
+		if jump_req and not crouch and controls_on:
+			player.velocity.y = 4.6   # malý skok
+			_foot("jump", 0.0)
 	else:
 		player.velocity.y -= 14.0 * dt
 	jump_req = false
@@ -206,7 +220,18 @@ func _physics_process(dt: float) -> void:
 	var target_h := 0.75 if crouch else 1.6
 	var bob := sin(t * 9.0) * 0.035 * minf(move.length(), 1.0) * float(Settings.g("head_bob"))
 	if state == "end": return
-	if player.is_on_floor() and not was_floor: land_dip = 0.12   # dopad po skoku
+	if player.is_on_floor() and not was_floor:
+		land_dip = 0.12   # dopad po skoku
+		_foot("land", 0.0)
+	# kroky
+	var hs := Vector2(player.velocity.x, player.velocity.z).length()
+	if player.is_on_floor() and hs > 0.6:
+		step_acc += hs * dt
+		if step_acc > (0.75 if crouch else 1.55):
+			step_acc = 0.0
+			_foot("step%d" % randi_range(1, 6), -9.0 if crouch else -3.0)
+	else:
+		step_acc = 0.9
 	was_floor = player.is_on_floor()
 	land_dip = lerpf(land_dip, 0.0, minf(dt * 9.0, 1.0))
 	cam.position.y = lerpf(cam.position.y, target_h - land_dip, minf(dt * 8.0, 1.0)) + bob * 0.2
@@ -300,8 +325,32 @@ func _setup_interacts() -> void:
 	doc_node = doc
 	_add_interact(dp + Vector3(0, 0.3, 0), "PICK UP", func(): _pickup_doc(true), 2.4)
 	for k in mk.keys():
+		if String(k).begins_with("Meow_Sign_Button"): _meow_button(mk[k])
 		if String(k).begins_with("FakeDoor_Locked_"):
 			_add_interact(mk[k] + Vector3(0, 0.3, 0), "LOCKED", func(): _subtitle("", "It's locked.", 1.5), 2.2, false)
+
+# tlačítko na pódiu Meow – pustí / zastaví Meow soundtrack
+var meow_music: AudioStreamPlayer3D
+func _meow_button(p: Vector3) -> void:
+	meow_music = AudioStreamPlayer3D.new(); meow_music.stream = load("res://assets/audio/music/meow_theme.ogg")
+	meow_music.bus = "Music" if AudioServer.get_bus_index("Music") >= 0 else "SFX"
+	meow_music.unit_size = 12.0; meow_music.max_distance = 60.0; meow_music.attenuation_filter_cutoff_hz = 9000.0; meow_music.panning_strength = 1.3; meow_music.volume_db = -2.0
+	add_child(meow_music); meow_music.global_position = _mpos("Meow_Spawn", p) + Vector3(0, 3, 0)
+	var glow := OmniLight3D.new(); glow.light_color = Color("#ff3355"); glow.omni_range = 1.6; glow.light_energy = 0.4
+	add_child(glow); glow.global_position = p + Vector3(0, 0.25, -0.3)
+	_add_interact(p + Vector3(0, 0.2, 0), "PRESS", func():
+		if meow_music.playing:
+			meow_music.stop(); glow.light_energy = 0.4
+		else:
+			meow_music.play(); glow.light_energy = 2.0
+			if OS.has_environment("TWDBG"): print("MUSIC PLAY ", meow_music.stream.get_length())
+			if not meow_music.finished.is_connected(_meow_music_end): meow_music.finished.connect(_meow_music_end.bind(glow))
+		var tw := create_tween(); tw.tween_property(glow, "omni_range", 2.6, 0.08); tw.tween_property(glow, "omni_range", 1.6, 0.25)
+		shake = 0.08, 2.4, false)
+
+func _meow_music_end(glow: OmniLight3D) -> void:
+	if OS.has_environment("TWDBG"): print("MUSIC END")
+	glow.light_energy = 0.4
 
 func _add_interact(p: Vector3, text: String, cb: Callable, dist := 2.6, once := true) -> void:
 	interacts.append({"pos": p, "text": text, "cb": cb, "on": true, "dist": dist, "once": once})
@@ -1070,6 +1119,7 @@ func _debug_hooks() -> void:
 		if a.begins_with("--at="):
 			match a.substr(5):
 				"stage": _place_player(Vector3(0, 0, 54), PI); state = "intro"
+				"button": _place_player(Vector3(0, 0, 62.2), PI); state = "intro"; pitch = -0.5; await get_tree().create_timer(1.0).timeout; if current_interact: current_interact.cb.call()
 				"electro": _place_player(_mpos("Taser_Pickup") + Vector3(0, 0, -1.6), PI); pitch = -0.6
 				"peek": _give_electro(true); _place_player(_mpos("Meow_Peek_Behind_Door") + Vector3(0, 0, -8), PI); state = "electro"
 				"tape": _play_tape(); await get_tree().create_timer(6.0, true, false, true).timeout
