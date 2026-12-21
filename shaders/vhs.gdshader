@@ -4,7 +4,7 @@ uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 uniform float strength : hint_range(0.0, 2.0) = 0.4;
 uniform float glitch : hint_range(0.0, 1.0) = 0.0;
 
-float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
+float rand(vec2 co) { vec3 p = fract(vec3(co.xyx) * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
 
 void fragment() {
 	vec2 uv = SCREEN_UV;
@@ -22,7 +22,7 @@ void fragment() {
 	col.g = texture(screen_tex, uv).g;
 	col.b = texture(screen_tex, uv - vec2(ca, 0.0)).b;
 	// řádky
-	float scan = 0.5 + 0.5 * sin(SCREEN_UV.y / SCREEN_PIXEL_SIZE.y * 1.57);
+	float scan = step(0.5, fract(SCREEN_UV.y / SCREEN_PIXEL_SIZE.y * 0.5));
 	col *= 1.0 - 0.10 * strength * scan;
 	// šum
 	float n = rand(SCREEN_UV * vec2(1.3, 0.7) + fract(t * 3.1));

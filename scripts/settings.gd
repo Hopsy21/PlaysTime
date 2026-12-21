@@ -88,8 +88,11 @@ func apply() -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(master_volume, 0.0001)))
 	_bus("Music", music_volume); _bus("SFX", g("sfx_volume")); _bus("Voice", g("voice_volume")); _bus("Ambience", g("ambience_volume"))
 	var vp := get_tree().root
-	vp.scaling_3d_scale = clampf(g("res_scale") * (0.75 if quality == 0 else 1.0), 0.4, 1.0)
-	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][clampi(quality, 0, 2)]
+	# Android: MSAA je v Compatibility rendereru velmi drahé (menu padalo na ~16 fps),
+	# proto ho zapínáme až na HIGH a jen 2x. Kvalita zároveň škáluje 3D rozlišení,
+	# aby změna presetu měla účinek i s dříve uloženým nastavením.
+	vp.scaling_3d_scale = clampf(g("res_scale") * [0.65, 0.85, 1.0][clampi(quality, 0, 2)], 0.4, 1.0)
+	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_2X][clampi(quality, 0, 2)]
 	Engine.max_fps = [30, 60, 90, 120][clampi(g("fps_limit"), 0, 3)]
 
 func _notification(what: int) -> void:

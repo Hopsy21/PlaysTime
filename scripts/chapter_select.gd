@@ -106,7 +106,7 @@ func _light(parent: Node3D, pos: Vector3, col: Color, energy: float, rng_: float
 
 func _spot(parent: Node3D, pos: Vector3, target: Vector3, col: Color, energy: float, angle := 30.0) -> void:
 	var s := SpotLight3D.new(); s.light_color = col; s.light_energy = energy; s.spot_angle = angle; s.spot_range = 30
-	s.shadow_enabled = Settings.quality >= 1
+	s.shadow_enabled = Settings.quality >= 2 and Settings.g("shadows") == 1  # stínová mapa celé mapy je na mobilu drahá
 	parent.add_child(s); s.global_position = pos; s.look_at(target)
 
 func _char(path: String, pos: Vector3) -> Node3D:

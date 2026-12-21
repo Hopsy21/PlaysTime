@@ -30,11 +30,18 @@ pointing/emulate_touch_from_mouse=true
 environment/defaults/default_clear_color=Color(0, 0, 0, 1)
 shaders/shader_cache/enabled=true
 
-limits/opengl/max_lights_per_object=32
-limits/opengl/max_renderable_lights=64
+limits/opengl/max_lights_per_object=12
+limits/opengl/max_renderable_lights=32
+shadows/directional_shadow/size=2048
+shadows/positional_shadow/atlas_size=2048
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
+
+[physics]
+
+common/physics_ticks_per_second=60
+common/max_physics_steps_per_frame=4
 
 [internationalization]
 

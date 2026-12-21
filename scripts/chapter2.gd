@@ -72,7 +72,9 @@ func _scan_map() -> void:
 	# noční světla po trase (mapa má málo lamp)
 	for z in range(6, 216, 14):
 		var l := OmniLight3D.new(); add_child(l); l.global_position = Vector3(randf_range(-3, 3), 4.6, z)
-		l.light_color = Color("#ffcf9a") if z < 108 or z > 140 else Color("#ff9ad8"); l.omni_range = 7.0; l.light_energy = 0.35; lamp_lights.append(l)
+		l.light_color = Color("#ffcf9a") if z < 108 or z > 140 else Color("#ff9ad8"); l.omni_range = 7.0; l.light_energy = 0.35
+		l.distance_fade_enabled = true; l.distance_fade_begin = 20.0; l.distance_fade_length = 8.0  # z 15 lamp svítí jen blízké
+		lamp_lights.append(l)
 	var inc := OmniLight3D.new(); add_child(inc); inc.global_position = Vector3(0, 2, 30); inc.light_color = Color("#ff6a20"); inc.omni_range = 12; inc.light_energy = 0.8
 
 func _meow() -> void:
@@ -508,7 +510,7 @@ func _train_ending() -> void:
 	var f1 := create_tween(); f1.tween_property(fade, "color:a", 1.0, 0.8); await f1.finished
 	_build_tunnel_set()
 	player.global_position = cabin.global_position + Vector3(0, 0.05, 0); yaw = -PI / 2; pitch = 0.0
-	cam.rotation = Vector3.ZERO; flash.visible = false
+	cam.rotation = Vector3.ZERO; flash_on = false; _sync_flash_btn()  # tlačítko LIGHT nesmí lhát o stavu
 	if gun: gun.visible = false
 	var f2 := create_tween(); f2.tween_property(fade, "color:a", 0.0, 1.0)
 	_subtitle("", "It's moving... where does this tunnel even go?", 3.5, 1.0)
@@ -544,6 +546,7 @@ func _build_tunnel_set() -> void:
 		if i % 3 == 0:
 			var lm := MeshInstance3D.new(); var lb := BoxMesh.new(); lb.size = Vector3(0.6, 0.15, 0.15); lm.mesh = lb; lm.material_override = lamp_m; r.add_child(lm); lm.position = Vector3(0, 3.2, 2.95)
 			var ol := OmniLight3D.new(); ol.light_color = Color("#ffcf70"); ol.omni_range = 5; ol.light_energy = 0.9; r.add_child(ol); ol.position = Vector3(0, 3.0, 2.6)
+			ol.distance_fade_enabled = true; ol.distance_fade_begin = 25.0; ol.distance_fade_length = 15.0
 		tunnel_rings.append(r)
 
 func _physics_process(dt: float) -> void:

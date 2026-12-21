@@ -84,6 +84,9 @@ var red_flash: ColorRect
 var lamp_lights := []
 var flash_btn: Button
 var flash_on := true
+var vhs_rect: ColorRect
+var _prompt_t := 0.0
+var _tape_sec := -1
 var jump_req := false
 
 func _ready() -> void:
@@ -102,7 +105,7 @@ func _ready() -> void:
 	(crackle.stream as AudioStreamWAV).loop_end = 44100 * 3 / 2
 	if meow: meow.add_child(crackle); crackle.position.y = 1.5
 	else: add_child(crackle)
-	Engine.physics_ticks_per_second = clampi(int(round(DisplayServer.screen_get_refresh_rate(-1))), 60, 120) if DisplayServer.screen_get_refresh_rate(-1) > 0 else 60
+	Engine.physics_ticks_per_second = 60  # dřív až 120 podle obnovovací frekvence = dvojnásobná fyzika a lag
 	if OS.get_cmdline_user_args().has("--continue"): get_tree().set_meta("ch1_continue", true)
 	if get_tree().has_meta("ch1_continue"):
 		get_tree().remove_meta("ch1_continue"); _load_checkpoint()
@@ -137,7 +140,9 @@ func _scan_map() -> void:
 	var lamps: Array = data.lamps
 	for i in range(0, lamps.size(), 12):
 		var l := OmniLight3D.new(); add_child(l); l.global_position = Vector3(lamps[i][0], lamps[i][1] - 0.6, lamps[i][2])
-		l.light_color = Color("#ffcf9a"); l.omni_range = 6.5; l.light_energy = 0.35; lamp_lights.append(l)
+		l.light_color = Color("#ffcf9a"); l.omni_range = 6.5; l.light_energy = 0.35
+		l.distance_fade_enabled = true; l.distance_fade_begin = 18.0; l.distance_fade_length = 6.0  # vzdálené lampy se nepočítají
+		lamp_lights.append(l)
 	# pódium Meow
 	var sp := SpotLight3D.new(); add_child(sp); sp.global_position = mk.get("Meow_Spawn", Vector3(0, 0.6, 67)) + Vector3(0, 7, -4)
 	sp.look_at(mk.get("Meow_Spawn", Vector3(0, 0.6, 67)) + Vector3(0, 1.2, 0)); sp.light_energy = 3.0; sp.spot_range = 14; sp.spot_angle = 28; sp.light_color = Color("#fff0d8")
@@ -154,12 +159,24 @@ func _player() -> void:
 	cam = Camera3D.new(); cam.position.y = 1.6; cam.fov = Settings.g("fov"); cam.near = 0.03; player.add_child(cam)
 	flash = SpotLight3D.new(); flash.light_energy = 3.2; flash.spot_range = 22; flash.spot_angle = 28; flash.spot_attenuation = 1.2; flash.light_color = Color("#fff4dc")
 	flash.shadow_enabled = false   # stíny baterky jsou na mobilu drahé
-	cam.add_child(flash); flash.position = Vector3(0.15, -0.1, 0)
+	cam.add_child(flash)
+	# přesně v ose kamery (dřív posunutá o 0.15/-0.1 a pitch se nastavoval jen ve fyzice,
+	# takže kužel mířil vedle / za pohledem). Rotace nulová = svítí přesně tam, kam kamera.
+	flash.position = Vector3(0, 0, -0.05); flash.rotation = Vector3.ZERO; flash.top_level = false
+	flash.visible = flash_on
 	_place_player(_mpos("Player_Spawn", Vector3(0, 0, -24)), PI)
 
 func _place_player(p: Vector3, y: float) -> void:
 	player.global_position = p + Vector3(0, 0.05, 0); yaw = y; pitch = 0.0
 	player.velocity = Vector3.ZERO
+	_sync_look()  # checkpoint/intro: kamera i svítilna hned ve správném směru, ne až po fyzice
+
+## Kamera (a svítilna jako její dítě) přesně podle yaw/pitch – volá se každý render snímek.
+func _sync_look() -> void:
+	if not player or not cam or cam.top_level or state == "end": return
+	player.rotation.y = yaw
+	cam.rotation.x = pitch + kick
+	cam.rotation.z = sin(t * 7.0) * 0.004 * float(Settings.g("head_bob")) + randf_range(-1, 1) * shake * 0.02 * float(Settings.g("camera_shake"))
 
 func _set_crouch(on: bool) -> void:
 	if not on:
@@ -236,8 +253,6 @@ func _physics_process(dt: float) -> void:
 	land_dip = lerpf(land_dip, 0.0, minf(dt * 9.0, 1.0))
 	cam.position.y = lerpf(cam.position.y, target_h - land_dip, minf(dt * 8.0, 1.0)) + bob * 0.2
 	kick = lerpf(kick, 0.0, minf(dt * 10.0, 1.0)); shake = maxf(shake - dt * 1.5, 0.0)
-	cam.rotation.x = pitch + kick
-	cam.rotation.z = sin(t * 7.0) * 0.004 * minf(move.length(), 1.0) * float(Settings.g("head_bob")) + randf_range(-1, 1) * shake * 0.02 * float(Settings.g("camera_shake"))
 	cam.h_offset = randf_range(-1, 1) * shake * 0.03 * float(Settings.g("camera_shake"))
 	if motes: motes.global_position = cam.global_position - cam.global_transform.basis.z * 2.5
 	if player.global_position.y < -10: _place_player(_mpos("Player_Spawn"), PI)
@@ -246,24 +261,28 @@ func _physics_process(dt: float) -> void:
 
 func _process(dt: float) -> void:
 	tape_t += dt
-	if state != "end":
-		player.rotation.y = yaw   # rozhlížení každý snímek (plynulé)
-	if tape_label: tape_label.text = "REC ● %02d:%02d:%02d" % [int(tape_t / 3600), int(tape_t / 60) % 60, int(tape_t) % 60]
+	_sync_look()  # rozhlížení + svítilna každý render snímek, bez čekání na fyziku
+	if tape_label and int(tape_t) != _tape_sec:
+		_tape_sec = int(tape_t)
+		tape_label.text = "REC ● %02d:%02d:%02d" % [int(tape_t / 3600), int(tape_t / 60) % 60, int(tape_t) % 60]
 	if gun:
 		var sway := Vector2(sin(t * 1.3), sin(t * 2.1)) * 0.004 + joy_vec * 0.01
 		gun.position = Vector3(0.24 + sway.x, -0.22 + sway.y + (0.03 if shot_cd > 0.9 else 0.0), -0.42)
 	if charge_bar: charge_bar.scale.x = 1.0 - shot_cd / 1.2
-	for b in bolts.duplicate():
-		b[1] -= dt
-		if b[1] <= 0: b[0].queue_free(); bolts.erase(b)
+	for i in range(bolts.size() - 1, -1, -1):
+		bolts[i][1] -= dt
+		if bolts[i][1] <= 0: bolts[i][0].queue_free(); bolts.remove_at(i)
 	if meow_light:
 		meow_light.light_energy = (2.5 + randf() * 4.0) if meow.pose in ["stunned", "frozen"] else 0.0
 		if meow.pose in ["stunned", "frozen"] and randf() < 0.35: _bolt_around(meow.global_position + Vector3(0, 1.3, 0), 1.3, 0.08)
-	_update_prompt()
-	# blikající, slabé lampy – noční továrna
+	_prompt_t -= dt
+	if _prompt_t <= 0.0: _prompt_t = 0.08; _update_prompt()  # interakce stačí ~12x/s
+	# blikající, slabé lampy – noční továrna (jen ty v dosahu, zbytek řeší distance fade)
 	for i in lamp_lights.size():
-		if randf() < 0.01: lamp_lights[i].light_energy = randf_range(0.0, 0.2)
-		else: lamp_lights[i].light_energy = lerpf(lamp_lights[i].light_energy, 0.35, dt * 3.0)
+		var lamp: OmniLight3D = lamp_lights[i]
+		if not is_instance_valid(lamp) or lamp.global_position.distance_squared_to(player.global_position) > 900.0: continue
+		if randf() < 0.01: lamp.light_energy = randf_range(0.0, 0.2)
+		else: lamp.light_energy = lerpf(lamp.light_energy, 0.35, dt * 3.0)
 	if vhs_mat: vhs_mat.set_shader_parameter("glitch", maxf(0.0, (vhs_mat.get_shader_parameter("glitch") as float) - dt * 1.5))
 
 # ---------------------------------------------------------------- ovládání (dotyk + klávesnice/myš)
@@ -829,7 +848,7 @@ func _ice_crystals() -> void:
 ## prach poletující ve světle baterky
 func _make_motes() -> void:
 	motes = CPUParticles3D.new(); add_child(motes)
-	motes.amount = 60; motes.lifetime = 6.0; motes.preprocess = 6.0
+	motes.amount = [20, 40, 60][clampi(Settings.quality, 0, 2)]; motes.lifetime = 6.0; motes.preprocess = 6.0
 	motes.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; motes.emission_box_extents = Vector3(2.5, 1.5, 2.5)
 	motes.direction = Vector3(0.2, 0.1, 0); motes.spread = 180; motes.initial_velocity_min = 0.02; motes.initial_velocity_max = 0.08
 	motes.gravity = Vector3(0, -0.01, 0); motes.local_coords = false
@@ -910,6 +929,7 @@ func _build_hud() -> void:
 	var jump_btn := _round_btn("▲\nJUMP", 112, VUI.YELLOW); _corner(jump_btn, right, Vector2(-430, -110)); jump_btn.button_down.connect(func(): jump_req = true); root.add_child(jump_btn)
 	crouch_btn = _round_btn("CROUCH", 100, VUI.TXT); _corner(crouch_btn, right, Vector2(-180, -250)); crouch_btn.pressed.connect(func(): _set_crouch(not crouch)); root.add_child(crouch_btn)
 	flash_btn = _round_btn("☀\nLIGHT", 100, VUI.YELLOW); _corner(flash_btn, right, Vector2(-180, -340)); flash_btn.pressed.connect(_toggle_flash); root.add_child(flash_btn)
+	_sync_flash_btn()
 	var bar_bg := ColorRect.new(); bar_bg.color = Color(0, 0, 0, 0.5); bar_bg.size = Vector2(170, 8); _corner(bar_bg, right, Vector2(-250, -36)); root.add_child(bar_bg)
 	charge_bar = ColorRect.new(); charge_bar.color = VUI.ACCENT; charge_bar.size = Vector2(170, 8); bar_bg.add_child(charge_bar); bar_bg.visible = false
 	var pause := _round_btn("II", 66, VUI.TXT); pause.anchor_left = 1; pause.anchor_right = 1; pause.offset_left = -96; pause.offset_right = -30; pause.offset_top = 18; pause.offset_bottom = 84; pause.pressed.connect(func(): _open_pause(false)); root.add_child(pause)
@@ -918,16 +938,21 @@ func _build_hud() -> void:
 	var vhs := ColorRect.new(); vhs.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); vhs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vhs_mat = ShaderMaterial.new(); vhs_mat.shader = preload("res://shaders/vhs.gdshader")
 	vhs_mat.set_shader_parameter("strength", [0.0, 0.45, 0.9][Settings.vhs] * 0.7); vhs_mat.set_shader_parameter("glitch", 0.0)
-	vhs.material = vhs_mat; root.add_child(vhs)
+	vhs.material = vhs_mat; root.add_child(vhs); vhs_rect = vhs; vhs.visible = Settings.vhs > 0
 	for b in [prompt_btn, pause, inv]: b.focus_mode = Control.FOCUS_NONE
 
-## baterka – zapnout / vypnout
+## baterka – zapnout / vypnout (tlačítko LIGHT)
 func _toggle_flash() -> void:
 	flash_on = not flash_on
-	flash.visible = flash_on
-	flash_btn.text = "☀ LIGHT" if flash_on else "☾ OFF"
-	flash_btn.add_theme_color_override("font_color", VUI.YELLOW if flash_on else VUI.DIM)
+	_sync_flash_btn()
 	Settings.sfx(Settings.SFX_KLIK, -4.0)
+
+## jediný zdroj pravdy pro svítilnu i tlačítko (checkpoint, konec kapitoly 2, …)
+func _sync_flash_btn() -> void:
+	if flash: flash.visible = flash_on
+	if flash_btn:
+		flash_btn.text = "☀ LIGHT" if flash_on else "☾ OFF"
+		flash_btn.add_theme_color_override("font_color", VUI.YELLOW if flash_on else VUI.DIM)
 
 ## tlačítko ve stejném stylu jako menu a settings (VUI)
 func _round_btn(text: String, d: float, col: Color) -> Button:
@@ -1099,7 +1124,7 @@ func _pause_settings() -> void:
 	for c in pause_layer.get_children(): c.queue_free()
 	var scr: Control = SettingsScreen.new(); pause_layer.add_child(scr)
 	scr.changed.connect(func():
-		cam.fov = Settings.g("fov"); vhs_mat.set_shader_parameter("strength", [0.0, 0.45, 0.9][Settings.vhs] * 0.7))
+		cam.fov = Settings.g("fov"); vhs_mat.set_shader_parameter("strength", [0.0, 0.45, 0.9][Settings.vhs] * 0.7); if vhs_rect: vhs_rect.visible = Settings.vhs > 0)
 	scr.closed.connect(func(): _pause_page(false))
 
 func _close_pause() -> void:

@@ -29,6 +29,10 @@ var vhs_counter: Label
 var credits_counter: Label
 var credits_roll: VBoxContainer
 var credits_t := 0.0
+var _ui_t := 0.0
+var _bulb_phase := -1
+var _credits_total := 0.0
+var vhs_rect: ColorRect
 const VHS_FONT := preload("res://assets/ui/VHSMono.ttf")
 const ChapterSelect := preload("res://scripts/chapter_select.gd")
 
@@ -63,7 +67,7 @@ func _build_world() -> void:
 	e.fog_density = 0.008
 	e.glow_intensity = 1.2
 	e.glow_bloom = 0.15
-	e.glow_enabled = Settings.quality >= 1
+	e.glow_enabled = Settings.quality >= 2  # glow + MSAA + stíny dohromady srážely menu na ~16 fps
 	env.environment = e
 	world_env = e
 	e.adjustment_enabled = true; e.adjustment_brightness = Settings.brightness
@@ -73,19 +77,22 @@ func _build_world() -> void:
 	sun.rotation_degrees = Vector3(-30, 160, 0)
 	sun.light_energy = 0.6
 	sun.light_color = Color("#8fa8ff")  # měsíc
-	sun.shadow_enabled = Settings.quality >= 1
-	sun.directional_shadow_max_distance = 90.0
+	sun.shadow_enabled = Settings.quality >= 2 and Settings.g("shadows") == 1
+	sun.directional_shadow_max_distance = 70.0
 	add_child(sun)
 
 	var se := _season()
 	var files := {"christmas": "Christmas", "halloween": "Halloween", "newyear": "NewYear", "easter": "Easter"}
 	var f: Node3D = (load("res://assets/models/season/Menu_Factory_%s.glb" % files[se]) if files.has(se) else FACTORY).instantiate()
 	add_child(f); set_meta("factory", f)
+	if not sun.shadow_enabled:
+		# bez stínů nemusí stovky meshů továrny do stínové mapy vůbec
+		for n in f.find_children("*", "MeshInstance3D", true, false): (n as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# statický kouř z GLB nahradíme animovanými částicemi
 	for n in f.find_children("Smoke_Puff*", "", true, false): n.visible = false
 	for n in f.find_children("Smoke_FX*", "", true, false): _add_smoke(n)
 	for n in f.find_children("Lamp_Light*", "", true, false):
-		var l := OmniLight3D.new(); l.light_color = Color("#ffe6b0"); l.omni_range = 14; l.light_energy = 4.0; l.shadow_enabled = false
+		var l := OmniLight3D.new(); l.light_color = Color("#ffe6b0"); l.omni_range = 11; l.light_energy = 4.0; l.shadow_enabled = false
 		n.add_child(l)
 	# auto: všechny díly Car_* dáme do jednoho uzlu a necháme ho jezdit po silnici
 	car = Node3D.new(); f.add_child(car)
@@ -185,7 +192,7 @@ func _newyear(root: Node3D) -> void:
 	# ohňostroj za továrnou: výbuchy v náhodných barvách a místech
 	var bursts: Array = []
 	for i in 5:
-		var p := CPUParticles3D.new(); p.one_shot = true; p.emitting = false; p.amount = 90 if Settings.quality > 0 else 45; p.lifetime = 1.8; p.explosiveness = 1.0
+		var p := CPUParticles3D.new(); p.one_shot = true; p.emitting = false; p.amount = [35, 60, 90][clampi(Settings.quality, 0, 2)]; p.lifetime = 1.8; p.explosiveness = 1.0
 		p.direction = Vector3.UP; p.spread = 180; p.initial_velocity_min = 7; p.initial_velocity_max = 10; p.gravity = Vector3(0, -3, 0); p.damping_min = 2; p.damping_max = 3
 		var qm := QuadMesh.new(); qm.size = Vector2(0.35, 0.35); var mt := StandardMaterial3D.new(); mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mt.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED; mt.vertex_color_use_as_albedo = true; mt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; qm.material = mt; p.mesh = qm
@@ -194,7 +201,7 @@ func _newyear(root: Node3D) -> void:
 		root.add_child(p); bursts.append(p)
 	set_meta("fw", bursts); set_meta("fw_next", 0.5)
 	# konfety před vchodem
-	var c := CPUParticles3D.new(); c.amount = 220 if Settings.quality > 0 else 90; c.lifetime = 7.0; c.preprocess = 7.0
+	var c := CPUParticles3D.new(); c.amount = [70, 130, 220][clampi(Settings.quality, 0, 2)]; c.lifetime = 7.0; c.preprocess = 7.0
 	c.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; c.emission_box_extents = Vector3(10, 0.5, 5)
 	c.direction = Vector3(0, -1, 0); c.spread = 30; c.gravity = Vector3(0, -0.8, 0); c.initial_velocity_min = 0.3; c.initial_velocity_max = 0.8
 	c.angular_velocity_min = -200; c.angular_velocity_max = 200
@@ -208,7 +215,7 @@ func _easter(root: Node3D) -> void:
 	for x in [-8.0, 0.0, 8.0]:
 		var l := OmniLight3D.new(); l.light_color = Color("#fff0e0"); l.light_energy = 1.6; l.omni_range = 12; root.add_child(l); l.position = Vector3(x, 4, -6)
 	# padající růžové okvětní lístky
-	var p := CPUParticles3D.new(); p.amount = 500 if Settings.quality > 0 else 180; p.lifetime = 12.0; p.preprocess = 12.0
+	var p := CPUParticles3D.new(); p.amount = [140, 280, 500][clampi(Settings.quality, 0, 2)]; p.lifetime = 12.0; p.preprocess = 12.0
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; p.emission_box_extents = Vector3(40, 1, 30)
 	p.direction = Vector3(1, -1, 0); p.spread = 30; p.gravity = Vector3(0.4, -0.5, 0); p.initial_velocity_min = 0.5; p.initial_velocity_max = 1.2
 	p.angular_velocity_min = -120; p.angular_velocity_max = 120
@@ -229,12 +236,12 @@ func _easter(root: Node3D) -> void:
 
 func _xmas(root: Node3D) -> void:
 	world_env.fog_light_color = Color("#1c2238")
-	var p := CPUParticles3D.new(); p.amount = 900 if Settings.quality > 0 else 300; p.lifetime = 14.0; p.preprocess = 14.0
+	var p := CPUParticles3D.new(); p.amount = [180, 380, 700][clampi(Settings.quality, 0, 2)]; p.lifetime = 14.0; p.preprocess = 14.0
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; p.emission_box_extents = Vector3(60, 1, 45)
 	p.direction = Vector3(0, -1, 0); p.spread = 15; p.gravity = Vector3(0.3, -0.5, 0); p.initial_velocity_min = 1.2; p.initial_velocity_max = 2.2
 	p.scale_amount_min = 0.6; p.scale_amount_max = 1.5
-	var pm := SphereMesh.new(); pm.radius = 0.05; pm.height = 0.1; pm.radial_segments = 6; pm.rings = 3
-	var sm2 := StandardMaterial3D.new(); sm2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; pm.material = sm2
+	var pm := QuadMesh.new(); pm.size = Vector2(0.09, 0.09)  # billboard vločka místo koule (CPU částice + vrcholy)
+	var sm2 := StandardMaterial3D.new(); sm2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; sm2.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES; pm.material = sm2
 	p.mesh = pm; p.position = Vector3(0, 40, -10); root.add_child(p)
 	for x in [-8.0, 8.0]:
 		var l := OmniLight3D.new(); l.light_color = Color("#ffd8b0"); l.light_energy = 1.2; l.omni_range = 12; root.add_child(l); l.position = Vector3(x, 4, -6)
@@ -263,9 +270,12 @@ func _season_tick(t: float) -> void:
 			n.rotation.y = -a
 			for k in 2: n.get_child(k).rotation.z = (1.0 if k == 0 else -1.0) * sin(t * 16.0 + b[1]) * 0.9
 	if has_meta("bulb_groups"):
-		var gs: Array = get_meta("bulb_groups"); var ph := int(t * 2.0)
-		for g in 3:
-			for m in gs[g].values(): (m as StandardMaterial3D).emission_energy_multiplier = 3.2 if (g + ph) % 3 != 0 else 0.4
+		var ph := int(t * 2.0)
+		if ph != _bulb_phase:  # materiály přepisovat jen při změně fáze, ne každý snímek
+			_bulb_phase = ph
+			var gs: Array = get_meta("bulb_groups")
+			for g in 3:
+				for m in gs[g].values(): (m as StandardMaterial3D).emission_energy_multiplier = 3.2 if (g + ph) % 3 != 0 else 0.4
 
 func _glow_mat(c: Color, e := 2.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.albedo_color = c; m.emission_enabled = true; m.emission = c; m.emission_energy_multiplier = e
@@ -283,8 +293,8 @@ func _night_details(f: Node) -> void:
 	var spot := SpotLight3D.new(); spot.position = Vector3(0, 7, -6); spot.light_energy = 12; spot.spot_range = 20; spot.spot_angle = 35
 	spot.light_color = Color("#fff0c0"); add_child(spot); spot.look_at(Vector3(0, 14.4, 0))
 	# osvětlení fasády ze země (jako v noci u továren)
-	for x in [-26.0, -9.0, 9.0, 26.0]:
-		var w := SpotLight3D.new(); w.position = Vector3(x, 0.4, -5); w.light_energy = 9; w.spot_range = 26; w.spot_angle = 40
+	for x in [-18.0, 18.0]:  # 2 široké reflektory místo 4 (každé světlo zdražuje shading celé fasády)
+		var w := SpotLight3D.new(); w.position = Vector3(x, 0.4, -5); w.light_energy = 11; w.spot_range = 30; w.spot_angle = 48
 		w.light_color = Color("#ffd9a0"); add_child(w); w.look_at(Vector3(x, 12, 0))
 	# světla v pódiu pro maskoty
 	var pod := SpotLight3D.new(); pod.position = Vector3(0, 9, -9); pod.light_energy = 10; pod.spot_range = 14; pod.spot_angle = 25; pod.light_color = Color("#ff6040")
@@ -309,7 +319,7 @@ func _add_stars() -> void:
 	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; add_child(mi)
 
 func _add_embers(at: Node3D) -> void:
-	var p := CPUParticles3D.new(); p.amount = 30 if Settings.quality > 0 else 10; p.lifetime = 3.0; p.preprocess = 3.0
+	var p := CPUParticles3D.new(); p.amount = [8, 16, 30][clampi(Settings.quality, 0, 2)]; p.lifetime = 3.0; p.preprocess = 3.0
 	p.direction = Vector3(0.2, 1, 0); p.spread = 25; p.gravity = Vector3(0.4, 1.2, 0)
 	p.initial_velocity_min = 1.5; p.initial_velocity_max = 3.5
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE; p.emission_sphere_radius = 1.2
@@ -320,7 +330,7 @@ func _add_embers(at: Node3D) -> void:
 func _add_smoke(at: Node3D) -> void:
 	var p := CPUParticles3D.new()
 	var tower := String(at.name).contains("Tower")
-	p.amount = 40 if Settings.quality > 0 else 16
+	p.amount = [12, 24, 40][clampi(Settings.quality, 0, 2)]
 	p.lifetime = 7.0
 	p.preprocess = 7.0
 	p.direction = Vector3(0.35, 1, 0)
@@ -329,7 +339,7 @@ func _add_smoke(at: Node3D) -> void:
 	p.initial_velocity_min = 1.5; p.initial_velocity_max = 2.5
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	p.emission_sphere_radius = 3.0 if tower else 1.2
-	var m := SphereMesh.new(); m.radius = 1.0; m.height = 2.0; m.radial_segments = 10; m.rings = 6
+	var m := SphereMesh.new(); m.radius = 1.0; m.height = 2.0; m.radial_segments = 6; m.rings = 3  # průhledný kouř = overdraw, stačí hrubá koule
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(0.55, 0.5, 0.6, 0.45) if tower else Color(0.35, 0.3, 0.32, 0.55)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -360,15 +370,19 @@ func _process(dt: float) -> void:
 	for b in beacons: b.visible = on
 	if music: music.volume_db = move_toward(music.volume_db, 0.0, dt * 10.0) if intro >= 1.0 else music.volume_db
 	var cred_open: bool = panels.has("credits") and panels["credits"].visible
-	if vhs_play: vhs_play.visible = fmod(t, 1.4) < 0.9 and not cred_open; vhs_counter.visible = not cred_open; vhs_counter.text = _tape(t)
-	if panels.has("credits") and panels["credits"].visible:
+	if vhs_play: vhs_play.visible = fmod(t, 1.4) < 0.9 and not cred_open; vhs_counter.visible = not cred_open
+	_ui_t += dt
+	if _ui_t >= 0.25:  # texty stačí obnovovat 4x/s (překreslování labelů každý snímek lagovalo)
+		_ui_t = 0.0
+		if vhs_counter: vhs_counter.text = _tape(t)
+		if fps_label and fps_label.visible: fps_label.text = "%d fps" % Engine.get_frames_per_second()
+	if cred_open:
 		credits_t += dt
-		credits_counter.text = _tape(credits_t)
+		if int(credits_t * 4.0) != int((credits_t - dt) * 4.0): credits_counter.text = _tape(credits_t)
 		var h: float = panels["credits"].size.y
-		var total := credits_roll.get_combined_minimum_size().y
+		if _credits_total <= 0.0: _credits_total = credits_roll.get_combined_minimum_size().y
 		credits_roll.size.x = panels["credits"].size.x - 4
-		credits_roll.position.y = h - fmod(credits_t * 70.0, h + total + 40.0)
-	if fps_label: fps_label.text = "%d fps" % Engine.get_frames_per_second()
+		credits_roll.position.y = h - fmod(credits_t * 70.0, h + _credits_total + 40.0)
 
 # ---------------- UI ----------------
 func _build_ui() -> void:
@@ -426,7 +440,7 @@ func _build_vhs() -> void:
 	var layer := CanvasLayer.new(); layer.layer = 20; add_child(layer)
 	var r := ColorRect.new(); r.set_anchors_preset(Control.PRESET_FULL_RECT); r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vhs_mat = ShaderMaterial.new(); vhs_mat.shader = preload("res://shaders/vhs.gdshader"); vhs_mat.set_shader_parameter("strength", _vhs_base())
-	r.material = vhs_mat; layer.add_child(r)
+	r.material = vhs_mat; layer.add_child(r); vhs_rect = r; r.visible = Settings.vhs > 0  # vypnutý VHS nesmí stát fullscreen shader
 	vhs_play = _vhs_label("PLAY ▶", 30); vhs_play.set_anchors_preset(Control.PRESET_TOP_RIGHT); vhs_play.position = Vector2(-330, 30)
 	vhs_play.mouse_filter = Control.MOUSE_FILTER_IGNORE; layer.add_child(vhs_play)
 	vhs_counter = _vhs_label("", 22); vhs_counter.set_anchors_preset(Control.PRESET_TOP_RIGHT); vhs_counter.position = Vector2(-330, 68)
@@ -452,11 +466,13 @@ func open_settings() -> void:
 
 func _settings_changed() -> void:
 	if fps_label: fps_label.visible = Settings.show_fps
-	if sun: sun.shadow_enabled = Settings.quality >= 1
-	if world_env: world_env.adjustment_brightness = Settings.brightness
+	if world_env:
+		world_env.adjustment_brightness = Settings.brightness
+		world_env.glow_enabled = Settings.quality >= 2
 	if cam: cam.fov = Settings.g("fov") * 0.9
-	if sun: sun.shadow_enabled = Settings.quality >= 1 and Settings.g("shadows") == 1
+	if sun: sun.shadow_enabled = Settings.quality >= 2 and Settings.g("shadows") == 1
 	if vhs_mat: vhs_mat.set_shader_parameter("strength", _vhs_base())
+	if vhs_rect: vhs_rect.visible = Settings.vhs > 0
 
 func vhs_glitch(amount := 0.6) -> void:
 	if not vhs_mat: return
@@ -553,7 +569,7 @@ func _settings_panel() -> PanelContainer:
 	_row(body, "Music", _slider(Settings.music_volume, 0, 1, func(v): Settings.music_volume = v))
 	_row(body, "Sensitivity", _slider(Settings.sensitivity, 0.2, 3, func(v): Settings.sensitivity = v))
 	_row(body, "Graphics", _option(["Low", "Medium", "High"], Settings.quality,
-		func(i): Settings.quality = i; Settings.apply(); sun.shadow_enabled = i >= 1))
+		func(i): Settings.quality = i; Settings.apply(); sun.shadow_enabled = i >= 2 and Settings.g("shadows") == 1))
 	_row(body, "Show FPS", _check(Settings.show_fps, func(on): Settings.show_fps = on; fps_label.visible = on))
 	_row(body, "Vibration", _check(Settings.vibration, func(on): Settings.vibration = on))
 	_row(body, "Language", _option(["English", "Čeština", "Deutsch", "Русский", "Español"], maxi(0, Settings.LANGS.find(Settings.language)),
@@ -622,7 +638,7 @@ func _open(name: String) -> void:
 	main_box.visible = false
 	vhs_glitch(0.5)
 	if name == "credits":
-		credits_t = 0.0
+		credits_t = 0.0; _credits_total = 0.0
 		vhs_mat.set_shader_parameter("strength", 0.0 if Settings.vhs == 0 else 1.1)
 
 func _close_panels(show_main := true) -> void:
