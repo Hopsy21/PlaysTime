@@ -96,8 +96,13 @@ func _setup_interacts() -> void:
 			var idx: int = i
 			_add_interact(mk[k] + Vector3(0, 0.3, 0), "PICK UP", func(): _ammo_pickup(idx), 2.4)
 	# pojistka: východ z herny je zamčený, dokud nevložíme pojistku
-	_add_interact(_mpos("Fuse_Box_Interact", Vector3(4.6, 1.5, 139.4)), "LOCKED", func(): _fuse_box(), 2.6, false); fuse_it = interacts.back()
+	_add_interact(_mpos("Fuse_Box_Interact", Vector3(4.6, 1.5, 139.4)), "LOCKED", func(): _fuse_box(), 3.2, false); fuse_it = interacts.back()
+	# i samotné dveře musí jít „použít“ – hráč kouká na dveře, ne na skříňku vedle nich,
+	# jinak se nikdy nedozví, že mu chybí pojistka, a zůstane stát před zavřenou roletou
+	_add_interact(Vector3(0, 1.5, 140.6), "LOCKED", func(): _fuse_box(), 3.6, false); fuse_door_it = interacts.back()
 	_add_interact(_mpos("Fuse_Pickup", Vector3(-17.4, 0.9, 122.2)), "PICK UP", func(): _take_fuse(), 2.4)
+	fuse_glow = OmniLight3D.new(); fuse_glow.light_color = Color("#ffe14a"); fuse_glow.light_energy = 1.4; fuse_glow.omni_range = 3.0
+	add_child(fuse_glow); fuse_glow.global_position = _mpos("Fuse_Pickup", Vector3(-17.4, 0.9, 122.2)) + Vector3(0, 0.5, 0)
 	_add_interact(_mpos("VHS2_Pickup", Vector3(9, 0.85, 97.3)), "PLAY TAPE", func(): _play_tape2(), 2.4)
 	for k in mk.keys():
 		if String(k).begins_with("FakeDoor_Locked_"):
@@ -108,25 +113,42 @@ func _ammo_pickup(i: int) -> void:
 	flare_ammo += 2; _update_ammo(); _toast("+2 FLARE")
 
 var fuse_it
+var fuse_door_it
+var fuse_glow: OmniLight3D
 var has_fuse := false
 var fuse_done := false
+var fuse_door_open := false
 func _take_fuse() -> void:
+	if has_fuse: return
 	has_fuse = true
 	for n in map.find_children("Fuse_Item*", "MeshInstance3D", true, false): n.visible = false
+	if fuse_glow: fuse_glow.queue_free(); fuse_glow = null
 	inv_items.append(["FUSE", "A big old fuse. There is a fuse box by the exit of the playroom.", Color("#ffe14a")])
 	_toast("NEW ITEM:  FUSE"); _objective("Put the fuse into the fuse box.")
 	if fuse_it: fuse_it.text = "INSERT FUSE"
+	if fuse_door_it: fuse_door_it.text = "INSERT FUSE"
+	_save_checkpoint("playroom")   # leave/load po sebrání pojistky nesmí hráče vrátit na začátek bez ní
 
-func _fuse_box() -> void:
-	if fuse_done: return
-	if not has_fuse:
-		_subtitle("", "No power... the fuse is missing.", 2.5); _objective("Find a fuse in the playroom."); return
-	fuse_done = true; if fuse_it: fuse_it.on = false
-	inv_items = inv_items.filter(func(it): return it[0] != "FUSE")
-	Settings.sfx(Settings.SFX_ZAP, -4.0); _sparks(_mpos("Fuse_Box_Interact", Vector3(4.6, 1.5, 139.4)), Color("#ffe14a"), 30, 0.3); shake = 0.3
+## pojistkové dveře zajíždějí do podlahy; animate=false = pojistka proti zaseknutí
+func _open_fuse_door(animate := true) -> void:
+	if fuse_door_open: return
+	fuse_door_open = true
+	if fuse_it: fuse_it.on = false
+	if fuse_door_it: fuse_door_it.on = false
 	for n in map.find_children("Fuse_Door*", "MeshInstance3D", true, false):
 		for c in n.get_children(): if c is StaticBody3D: c.queue_free()
-		create_tween().tween_property(n, "position:y", n.position.y - 3.1, 2.0).set_trans(Tween.TRANS_QUAD)   # zajede do podlahy
+		if animate: create_tween().tween_property(n, "position:y", -3.1, 2.0).set_trans(Tween.TRANS_QUAD)
+		else: n.position.y = -3.1
+
+func _fuse_box() -> void:
+	if fuse_done:
+		_open_fuse_door(false); return
+	if not has_fuse:
+		_subtitle("", "No power... the fuse is missing.", 2.5); _objective("Find a fuse in the playroom."); return
+	fuse_done = true
+	inv_items = inv_items.filter(func(it): return it[0] != "FUSE")
+	Settings.sfx(Settings.SFX_ZAP, -4.0); _sparks(_mpos("Fuse_Box_Interact", Vector3(4.6, 1.5, 139.4)), Color("#ffe14a"), 30, 0.3); shake = 0.3
+	_open_fuse_door(true)
 	_objective("Reach the train station.")
 	_save_checkpoint("fuse")
 
@@ -354,19 +376,52 @@ func _events(_dt: float) -> void:
 	if state == "twiny_gone" and p.z > 142 and not has_meta("burn"):
 		set_meta("burn", true); _twiny_burn_offscreen()
 	if state in ["twiny_gone", "twiny_seen"] and p.z > 190: _start_boss2()
+	# pojistkové dveře: hráč se nesmí zaseknout před zavřenou roletou
+	if not fuse_done and p.z > 142.5 and state in ["flare", "twiny_seen", "twiny_gone"]:
+		# nějak se dostal za dveře bez pojistky (glitch/load) – dveře za ním otevřeme, ať může dál i zpět
+		fuse_done = true; _open_fuse_door(false); _objective("Reach the train station."); _save_checkpoint("fuse")
+	elif not fuse_done and not has_fuse and p.z > 133.0 and absf(p.x) < 8.0 and not has_meta("fuse_hint"):
+		# cíl „Reach the train station“ běží už od Twinyho; u zavřených dveří musí být jasné, co chybí
+		set_meta("fuse_hint", true)
+		_subtitle("", "No power... the fuse is missing.", 2.5); _objective("Find a fuse in the playroom.")
+	elif fuse_done and not fuse_door_open and p.z < 141.0:
+		_open_fuse_door(false)   # pojistka je vložená, dveře nesmí zůstat zavřené
 	for i in [1, 2, 3]:
 		var k := "ClosingDoor_%d_Trigger" % i
-		if mk.has(k) and not has_meta(k) and p.distance_to(mk[k]) < 2.5 and (i != 3 or fuse_done):  # trigger rolety 3 je dosažitelný i před zamčenými pojistkovými dveřmi; bez pojistky by hráče uvěznila mezi dveřmi
+		var sz := _shutter_z(i)
+		if closed_doors.get(i, false):
+			# hráč se během zavírání stihl vrátit před roletu → znovu otevřít, jinak je kapitola nehratelná
+			if p.z < sz - 0.8 and p.distance_to(Vector3(0, p.y, sz)) < 4.0: _reopen_door(i)
+			continue
+		if mk.has(k) and not has_meta(k) and p.distance_to(mk[k]) < 2.5 and p.z > sz + 1.2 and (i != 3 or fuse_done):  # trigger rolety 3 je dosažitelný i před zamčenými pojistkovými dveřmi; bez pojistky by hráče uvěznila mezi dveřmi. p.z podmínka: zavírat až když je hráč bezpečně za roletou
 			set_meta(k, true); _close_door(i)
+
+var closed_doors := {}
+var door_home := {}
+func _shutter_z(i: int) -> float:
+	var sh := map.find_children("ClosingDoor_%d_Shutter*" % i, "MeshInstance3D", true, false)
+	if sh.is_empty(): return mk.get("ClosingDoor_%d_Trigger" % i, Vector3.ZERO).z - 3.0
+	return (sh[0].global_transform * sh[0].get_aabb()).get_center().z
+
+func _reopen_door(i: int) -> void:
+	closed_doors[i] = false
+	if has_meta("ClosingDoor_%d_Trigger" % i): remove_meta("ClosingDoor_%d_Trigger" % i)
+	var parts := map.find_children("ClosingDoor_%d_Shutter*" % i, "MeshInstance3D", true, false) + map.find_children("ClosingDoor_%d_Stripe*" % i, "MeshInstance3D", true, false)
+	for n in parts:
+		for c in n.get_children(): if c is StaticBody3D: c.queue_free()
+		create_tween().tween_property(n, "position:y", door_home.get(n, 0.0), 0.8).set_trans(Tween.TRANS_QUAD)
 
 func _close_door(i: int) -> void:
 	# zavírací roleta za hráčem (cesta zpět se uzavře)
 	# roleta spadne až na zem (spodní hrana = podlaha), proužek jede s ní
+	if closed_doors.get(i, false): return
 	var shutters := map.find_children("ClosingDoor_%d_Shutter*" % i, "MeshInstance3D", true, false)
 	if shutters.is_empty(): return
+	closed_doors[i] = true
 	var sh: MeshInstance3D = shutters[0]
 	var drop := (sh.global_transform * sh.get_aabb()).position.y
 	var parts := shutters + map.find_children("ClosingDoor_%d_Stripe*" % i, "MeshInstance3D", true, false)
+	for n in parts: if not door_home.has(n): door_home[n] = n.position.y
 	for n in map.find_children("ClosingDoor_%d_Light*" % i, "MeshInstance3D", true, false):
 		var l := OmniLight3D.new(); l.light_color = Color("#ff2020"); l.omni_range = 5; l.light_energy = 1.5; n.add_child(l)
 	Settings.sfx(Settings.SFX_KLIK, -2.0)
@@ -597,7 +652,7 @@ func _show_controls(on: bool) -> void:
 # ---------------------------------------------------------------- checkpointy (sekce ch2)
 func _save_checkpoint(cp: String) -> void:
 	var c := ConfigFile.new(); c.load(SAVE2)
-	c.set_value("ch2", "checkpoint", cp); c.set_value("ch2", "ammo", flare_ammo); c.set_value("ch2", "flare", has_flare)
+	c.set_value("ch2", "checkpoint", cp); c.set_value("ch2", "ammo", flare_ammo); c.set_value("ch2", "flare", has_flare); c.set_value("ch2", "has_fuse", has_fuse)
 	c.save(SAVE2); _cp_toast()
 
 func _load_checkpoint() -> void:
@@ -608,12 +663,20 @@ func _load_checkpoint() -> void:
 	state = "flare" if has_flare else "start"
 	if has_flare: set_meta("hint_done", true)  # po leave/load se jinak nikdy nespustí Twiny scéna ani boss
 	_place_player(Vector3(0.5, 0, 4.6) if cp == "start" else Vector3(1.6, 0, 9), PI)
+	if cp == "playroom" or (cp != "fuse" and cp != "train" and c.get_value("ch2", "has_fuse", false)):
+		# pojistka už je sebraná – po leave/load ji hráč musí mít dál a být u dveří, ne na začátku kapitoly
+		has_fuse = true
+		for n in map.find_children("Fuse_Item*", "MeshInstance3D", true, false): n.visible = false
+		if fuse_glow: fuse_glow.queue_free(); fuse_glow = null
+		inv_items.append(["FUSE", "A big old fuse. There is a fuse box by the exit of the playroom.", Color("#ffe14a")])
+		if fuse_it: fuse_it.text = "INSERT FUSE"
+		if fuse_door_it: fuse_door_it.text = "INSERT FUSE"
+		state = "twiny_gone"; _place_player(Vector3(0, 0, 134), PI); _objective("Put the fuse into the fuse box."); _cp_toast("▶ CHECKPOINT LOADED"); return
 	if cp == "fuse":
-		fuse_done = true; if fuse_it: fuse_it.on = false
-		for n in map.find_children("Fuse_Door*", "MeshInstance3D", true, false):
-			n.position.y -= 3.1; for ch in n.get_children(): if ch is StaticBody3D: ch.queue_free()
+		fuse_done = true; _open_fuse_door(false)
 		state = "twiny_gone"; _place_player(Vector3(0, 0, 138), PI); _objective("Reach the train station."); _cp_toast("▶ CHECKPOINT LOADED"); return
 	if cp == "train":
+		fuse_done = true; _open_fuse_door(false)
 		state = "board"; _place_player(Vector3(0, 0, 192), PI); _objective("Board the train.")
 		_add_interact(Vector3(3.5, player.global_position.y + 1.2, 197.6), "BOARD TRAIN", _train_ending, 4.0)
 		_cp_toast("▶ CHECKPOINT LOADED"); return
