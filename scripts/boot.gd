@@ -9,7 +9,7 @@ func _ready() -> void:
 	Settings.sfx(Settings.SFX_PLAY)
 	var bg := ColorRect.new(); bg.color = Color("#0b0b0e"); bg.set_anchors_preset(Control.PRESET_FULL_RECT); add_child(bg)
 	var vhs := ColorRect.new(); vhs.set_anchors_preset(Control.PRESET_FULL_RECT); vhs.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var m := ShaderMaterial.new(); m.shader = preload("res://shaders/vhs.gdshader"); m.set_shader_parameter("strength", [0.0, 0.45, 0.9][Settings.vhs])
+	var m := ShaderMaterial.new(); m.shader = preload("res://shaders/vhs.gdshader"); m.set_shader_parameter("strength", [0.0, 0.45, 0.9][Settings.vhs]); m.set_shader_parameter("quality", clampi(Settings.quality, 0, 2))
 	box = VBoxContainer.new(); box.alignment = BoxContainer.ALIGNMENT_CENTER; box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	box.add_theme_constant_override("separation", 26); add_child(box)
 	vhs.material = m; add_child(vhs)

@@ -121,18 +121,18 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- svět
 func _env() -> void:
-	var we := WorldEnvironment.new(); var e := Environment.new()
-	e.background_mode = Environment.BG_COLOR; e.background_color = Color("#05060a")
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color("#3a4060"); e.ambient_light_energy = 0.12
-	e.fog_enabled = true; e.fog_light_color = Color("#0b0c14"); e.fog_density = 0.04
-	e.adjustment_enabled = true; e.adjustment_brightness = Settings.brightness
-	we.environment = e; add_child(we)
+	# Filmový tón, mlha s hloubkou a barevná korekce (viz Visuals).
+	# Glow jen na HIGH, na MEDIUM výkon jako dřív.
+	var we := WorldEnvironment.new()
+	we.environment = Visuals.chapter_environment(Settings.brightness, Settings.quality)
+	add_child(we)
 	var moon := DirectionalLight3D.new(); moon.light_color = Color("#6f86c8"); moon.light_energy = 0.18; moon.rotation_degrees = Vector3(-35, 30, 0); add_child(moon)
 
 func _scan_map() -> void:
 	# značky (spawny, triggery) z JSON – mapa je sloučená kvůli výkonu
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(markers_path))
 	for k in data.markers: var v: Array = data.markers[k]; mk[k] = Vector3(v[0], v[1], v[2])
+	Visuals.polish(map, 0.10, Settings.quality)  # ostřejší textury, svítící díly, jemný rim
 	for n in map.find_children("*", "MeshInstance3D", true, false):
 		var nm := String(n.name)
 		if nm.begins_with("Col_"):
@@ -161,7 +161,9 @@ func _player() -> void:
 	cs.shape = cap; cs.position.y = 0.85; cs.name = "Shape"; player.add_child(cs)
 	cam = Camera3D.new(); cam.position.y = 1.6; cam.fov = Settings.g("fov"); cam.near = 0.03; player.add_child(cam)
 	flash = SpotLight3D.new(); flash.light_energy = 3.2; flash.spot_range = 22; flash.spot_angle = 28; flash.spot_attenuation = 1.2; flash.light_color = Color("#fff4dc")
-	flash.shadow_enabled = false   # stíny baterky jsou na mobilu drahé
+	flash.spot_angle_attenuation = 1.6   # měkký okraj kužele svítilny
+	flash.shadow_enabled = Settings.quality >= 2 and Settings.g("shadows") == 1  # stíny baterky jen na HIGH, na mobilu jsou drahé
+	flash.shadow_bias = 0.06; flash.shadow_blur = 1.2
 	cam.add_child(flash)
 	# přesně v ose kamery (dřív posunutá o 0.15/-0.1 a pitch se nastavoval jen ve fyzice,
 	# takže kužel mířil vedle / za pohledem). Rotace nulová = svítí přesně tam, kam kamera.
@@ -516,7 +518,7 @@ func _slide_taser_door_up(door, hit_pos: Vector3) -> void:
 func _give_electro(announce: bool) -> void:
 	has_electro = true
 	for n in map.find_children("Taser_*", "MeshInstance3D", true, false): n.visible = false
-	gun = load("res://assets/models/W1_Electro.glb").instantiate(); cam.add_child(gun)
+	gun = load("res://assets/models/W1_Electro.glb").instantiate(); cam.add_child(gun); Visuals.polish(gun, 0.3, Settings.quality)
 	gun.scale = Vector3.ONE * 0.95; gun.rotation = Vector3(0, PI, 0)    # hlaveň dopředu
 	var gl := OmniLight3D.new(); gl.light_color = Color("#5fdcef"); gl.light_energy = 0.4; gl.omni_range = 0.8; gun.add_child(gl)
 	fire_btn.visible = true; charge_bar.get_parent().visible = true
@@ -668,7 +670,7 @@ func _input(e: InputEvent) -> void:
 
 # ---------------------------------------------------------------- Meow + události
 func _meow() -> void:
-	meow = MeowRig.new(); add_child(meow)
+	meow = MeowRig.new(); add_child(meow); Visuals.polish(meow, 0.35, Settings.quality)
 	meow.global_position = _mpos("Meow_Spawn", Vector3(0, 0.6, 67)); meow.face(meow.global_position + Vector3(0, 0, -5))
 	meow.set_pose("welcome"); meow.target_cam = cam
 	meow.set_physics_process(true)
@@ -1041,8 +1043,7 @@ func _build_hud() -> void:
 	var inv := _round_btn("▤", 66, VUI.YELLOW); inv.anchor_left = 1; inv.anchor_right = 1; inv.offset_left = -180; inv.offset_right = -114; inv.offset_top = 18; inv.offset_bottom = 84; inv.pressed.connect(func(): _open_pause(true)); root.add_child(inv)
 	fade = ColorRect.new(); fade.color = Color(0, 0, 0, 0); fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); fade.mouse_filter = Control.MOUSE_FILTER_IGNORE; root.add_child(fade)
 	var vhs := ColorRect.new(); vhs.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); vhs.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vhs_mat = ShaderMaterial.new(); vhs_mat.shader = preload("res://shaders/vhs.gdshader")
-	vhs_mat.set_shader_parameter("strength", [0.0, 0.45, 0.9][Settings.vhs] * 0.7); vhs_mat.set_shader_parameter("glitch", 0.0)
+	vhs_mat = Visuals.vhs_material([0.0, 0.45, 0.9][Settings.vhs] * 0.7, Settings.quality)
 	vhs.material = vhs_mat; root.add_child(vhs); vhs_rect = vhs; vhs.visible = Settings.vhs > 0
 	for b in [prompt_btn, pause, inv]: b.focus_mode = Control.FOCUS_NONE
 

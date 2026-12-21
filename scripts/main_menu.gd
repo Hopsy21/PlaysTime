@@ -62,15 +62,23 @@ func _build_world() -> void:
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	e.ambient_light_energy = 0.6
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	e.tonemap_exposure = 1.1
+	e.tonemap_white = 0.92
 	e.fog_enabled = true
 	e.fog_light_color = Color("#1c1428")
-	e.fog_density = 0.008
-	e.glow_intensity = 1.2
-	e.glow_bloom = 0.15
+	e.fog_density = 0.006
+	e.fog_depth_begin = 26.0
+	e.fog_depth_end = 95.0
+	e.fog_sky_affect = 0.35
+	e.glow_intensity = 0.8
+	e.glow_strength = 1.0
+	e.glow_bloom = 0.1
+	e.glow_hdr_threshold = 0.8
 	e.glow_enabled = Settings.quality >= 2  # glow + MSAA + stíny dohromady srážely menu na ~16 fps
 	env.environment = e
 	world_env = e
 	e.adjustment_enabled = true; e.adjustment_brightness = Settings.brightness
+	e.adjustment_contrast = 1.06; e.adjustment_saturation = 1.14
 	add_child(env)
 
 	sun = DirectionalLight3D.new()
@@ -99,6 +107,7 @@ func _build_world() -> void:
 	for n in f.find_children("Car_*", "", true, false):
 		if n is MeshInstance3D: n.reparent(car)
 
+	Visuals.polish(f, 0.08, Settings.quality)  # ostřejší textury továrny, jemný rim
 	_night_details(f)
 	_add_stars()
 	_season_decor()
@@ -439,7 +448,7 @@ func _build_ui() -> void:
 func _build_vhs() -> void:
 	var layer := CanvasLayer.new(); layer.layer = 20; add_child(layer)
 	var r := ColorRect.new(); r.set_anchors_preset(Control.PRESET_FULL_RECT); r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vhs_mat = ShaderMaterial.new(); vhs_mat.shader = preload("res://shaders/vhs.gdshader"); vhs_mat.set_shader_parameter("strength", _vhs_base())
+	vhs_mat = Visuals.vhs_material(_vhs_base(), Settings.quality)
 	r.material = vhs_mat; layer.add_child(r); vhs_rect = r; r.visible = Settings.vhs > 0  # vypnutý VHS nesmí stát fullscreen shader
 	vhs_play = _vhs_label("PLAY ▶", 30); vhs_play.set_anchors_preset(Control.PRESET_TOP_RIGHT); vhs_play.position = Vector2(-330, 30)
 	vhs_play.mouse_filter = Control.MOUSE_FILTER_IGNORE; layer.add_child(vhs_play)
@@ -471,7 +480,7 @@ func _settings_changed() -> void:
 		world_env.glow_enabled = Settings.quality >= 2
 	if cam: cam.fov = Settings.g("fov") * 0.9
 	if sun: sun.shadow_enabled = Settings.quality >= 2 and Settings.g("shadows") == 1
-	if vhs_mat: vhs_mat.set_shader_parameter("strength", _vhs_base())
+	if vhs_mat: vhs_mat.set_shader_parameter("strength", _vhs_base()); vhs_mat.set_shader_parameter("quality", clampi(Settings.quality, 0, 2))
 	if vhs_rect: vhs_rect.visible = Settings.vhs > 0
 
 func vhs_glitch(amount := 0.6) -> void:

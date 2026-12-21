@@ -34,7 +34,7 @@ func _ready() -> void:
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	box.add_child(icon)
 	var vhs := ColorRect.new(); vhs.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); vhs.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var m := ShaderMaterial.new(); m.shader = preload("res://shaders/vhs.gdshader"); m.set_shader_parameter("strength", [0.0, 0.45, 0.9][Settings.vhs])
+	var m := ShaderMaterial.new(); m.shader = preload("res://shaders/vhs.gdshader"); m.set_shader_parameter("strength", [0.0, 0.45, 0.9][Settings.vhs]); m.set_shader_parameter("quality", clampi(Settings.quality, 0, 2))
 	vhs.material = m; add_child(vhs)
 	ResourceLoader.load_threaded_request(target)
 	if OS.get_cmdline_user_args().has("--hold"): min_time = 999.0

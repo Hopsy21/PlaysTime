@@ -61,7 +61,7 @@ func _ready() -> void:
 	var menu := VUI.button("QUIT TO MENU", 380, 66, 30); menu.pressed.connect(_back); btns.add_child(menu)
 	var vhs := ColorRect.new(); vhs.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); vhs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vhs_mat = ShaderMaterial.new(); vhs_mat.shader = preload("res://shaders/vhs.gdshader")
-	vhs_mat.set_shader_parameter("strength", [0.0, 0.45, 0.9][Settings.vhs]); vhs.material = vhs_mat; add_child(vhs)
+	vhs_mat.set_shader_parameter("strength", [0.0, 0.45, 0.9][Settings.vhs]); vhs_mat.set_shader_parameter("quality", clampi(Settings.quality, 0, 2)); vhs.material = vhs_mat; add_child(vhs)
 	create_tween().tween_property(spk, "modulate:a", 1.0, 0.8).set_delay(1.0)
 	Settings.vibrate(); Settings.sfx(Settings.SFX_ZAP)
 	# test: --shot=PATH [--line=N | --end]

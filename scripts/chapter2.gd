@@ -52,13 +52,14 @@ func _ready() -> void:
 	_corner(ammo_label, Settings.g("left_handed") != 1, Vector2(-250, -64)); hud.get_child(0).add_child(ammo_label)
 	_build_switch_btn(); switch_btn.visible = has_flare; _update_ammo()  # checkpoint se načte v super._ready() dřív, než UI existuje
 	for l in hud.get_child(0).get_children(): if l is Label and l.text.contains("CH.1"): l.text = "PLAY ▶   CH.2"
-	twiny_glimpse = TwinyRig.new(); add_child(twiny_glimpse)
+	twiny_glimpse = TwinyRig.new(); add_child(twiny_glimpse); Visuals.polish(twiny_glimpse, 0.35, Settings.quality)
 	twiny_glimpse.position = Vector3(-1.5, -50, 14); twiny_glimpse.visible = false; twiny_glimpse.process_mode = Node.PROCESS_MODE_DISABLED
 
 # ---------------------------------------------------------------- svět
 func _scan_map() -> void:
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(markers_path))
 	for k in data.markers: var v: Array = data.markers[k]; mk[k] = Vector3(v[0], v[1], v[2])
+	Visuals.polish(map, 0.10, Settings.quality)  # ostřejší textury, svítící díly, jemný rim
 	for n in map.find_children("*", "MeshInstance3D", true, false):
 		var nm := String(n.name)
 		if nm.begins_with("Col_"): n.create_trimesh_collision(); n.visible = false
@@ -86,7 +87,7 @@ func _setup_interacts() -> void:
 	var crate := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(1.0, 0.9, 0.8); crate.mesh = bm
 	var cm := StandardMaterial3D.new(); cm.albedo_color = Color("#6b4a2a"); cm.roughness = 1.0; crate.material_override = cm
 	add_child(crate); crate.position = fp + Vector3(0, 0.45, 0); crate.create_trimesh_collision()
-	flare_pickup = load("res://assets/models/W2_FlareMK.glb").instantiate(); add_child(flare_pickup)
+	flare_pickup = load("res://assets/models/W2_FlareMK.glb").instantiate(); add_child(flare_pickup); Visuals.polish(flare_pickup, 0.3, Settings.quality)
 	flare_pickup.position = fp + Vector3(0, 0.95, 0); flare_pickup.rotation = Vector3(0, 0.6, PI / 2); flare_pickup.scale = Vector3.ONE * 2.2
 	var gl := OmniLight3D.new(); gl.light_color = Color("#ff7a2a"); gl.light_energy = 0.9; gl.omni_range = 2.2; flare_pickup.add_child(gl); gl.position.y = 0.3
 	_add_interact(fp + Vector3(0, 1.0, 0), "TAKE FLARE MK", func(): _give_flare(true), 3.0)
@@ -230,7 +231,7 @@ func _give_flare(announce: bool) -> void:
 	has_flare = true; flare_ammo = maxi(flare_ammo, 4)
 	if is_instance_valid(flare_pickup): flare_pickup.queue_free()
 	_disable_interact("TAKE FLARE MK")
-	flare_gun = load("res://assets/models/W2_FlareMK.glb").instantiate(); cam.add_child(flare_gun)
+	flare_gun = load("res://assets/models/W2_FlareMK.glb").instantiate(); cam.add_child(flare_gun); Visuals.polish(flare_gun, 0.3, Settings.quality)
 	flare_gun.scale = Vector3.ONE * 0.75; flare_gun.rotation = Vector3(0, PI, 0); flare_gun.visible = false
 	var fl := OmniLight3D.new(); fl.light_color = Color("#ff7a2a"); fl.light_energy = 0.35; fl.omni_range = 0.8; flare_gun.add_child(fl)
 	inv_items.append(["FLARE MK", "Old signal pistol, modified. Fires burning flares that light up the dark and scare broken toys away. Limited ammo – look for flare shells. Drag to rotate.", Color("#ff8a2a"), "res://assets/models/W2_FlareMK.glb"])
@@ -470,7 +471,7 @@ func _start_boss2() -> void:
 	state = "boss"; twiny_hits = 0
 	if weapon != "flare": _switch_to("flare")
 	_close_door(3)
-	twiny = TwinyCrawlRig.new(); add_child(twiny)
+	twiny = TwinyCrawlRig.new(); add_child(twiny); Visuals.polish(twiny, 0.35, Settings.quality)
 	twiny.position = Vector3(-14, 2.5, 194)
 	var el := OmniLight3D.new(); el.light_color = Color("#ff3a10"); el.light_energy = 0.9; el.omni_range = 3.5; twiny.add_child(el); el.position = Vector3(0, 1, 0)
 	twiny_stun = 2.5; sfx_players.stinger.play(); _vhs_glitch(1.0); shake = 0.8
