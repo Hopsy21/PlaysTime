@@ -50,7 +50,7 @@ func _ready() -> void:
 	super._ready()
 	ammo_label = VUI.lab("", 22, Color("#ff8a2a")); ammo_label.visible = false
 	_corner(ammo_label, Settings.g("left_handed") != 1, Vector2(-250, -64)); hud.get_child(0).add_child(ammo_label)
-	_build_switch_btn()
+	_build_switch_btn(); switch_btn.visible = has_flare; _update_ammo()  # checkpoint se načte v super._ready() dřív, než UI existuje
 	for l in hud.get_child(0).get_children(): if l is Label and l.text.contains("CH.1"): l.text = "PLAY ▶   CH.2"
 	twiny_glimpse = TwinyRig.new(); add_child(twiny_glimpse)
 	twiny_glimpse.position = Vector3(-1.5, -50, 14); twiny_glimpse.visible = false; twiny_glimpse.process_mode = Node.PROCESS_MODE_DISABLED
@@ -227,7 +227,7 @@ func _give_flare(announce: bool) -> void:
 		get_tree().create_timer(4.0).timeout.connect(func(): _save_checkpoint("flare"))
 	else:
 		_switch_to("flare", true)
-	switch_btn.visible = true; _update_ammo()
+	if switch_btn: switch_btn.visible = true; _update_ammo()
 
 func _wait_close_then_hint() -> void:
 	while pause_layer: await get_tree().process_frame
@@ -354,7 +354,7 @@ func _events(_dt: float) -> void:
 	if state in ["twiny_gone", "twiny_seen"] and p.z > 190: _start_boss2()
 	for i in [1, 2, 3]:
 		var k := "ClosingDoor_%d_Trigger" % i
-		if mk.has(k) and not has_meta(k) and p.distance_to(mk[k]) < 2.5:
+		if mk.has(k) and not has_meta(k) and p.distance_to(mk[k]) < 2.5 and (i != 3 or fuse_done):  # trigger rolety 3 je dosažitelný i před zamčenými pojistkovými dveřmi; bez pojistky by hráče uvěznila mezi dveřmi
 			set_meta(k, true); _close_door(i)
 
 func _close_door(i: int) -> void:
@@ -603,6 +603,7 @@ func _load_checkpoint() -> void:
 	_give_electro_silent()
 	if c.get_value("ch2", "flare", false): _give_flare(false); flare_ammo = c.get_value("ch2", "ammo", 4); _update_ammo()
 	state = "flare" if has_flare else "start"
+	if has_flare: set_meta("hint_done", true)  # po leave/load se jinak nikdy nespustí Twiny scéna ani boss
 	_place_player(Vector3(0.5, 0, 4.6) if cp == "start" else Vector3(1.6, 0, 9), PI)
 	if cp == "fuse":
 		fuse_done = true; if fuse_it: fuse_it.on = false
