@@ -88,6 +88,8 @@ var vhs_rect: ColorRect
 var _prompt_t := 0.0
 var _tape_sec := -1
 var jump_req := false
+var taser_doors := []   # dveře otevíratelné taserem: {id, prefixes, nodes, pos, open, lift, can_open, locked_text, on_open, custom_open}
+var _door_hint = null   # dveře, na které právě míříme (nápověda ⚡ SHOOT THE DOOR)
 
 func _ready() -> void:
 	_env()
@@ -98,6 +100,7 @@ func _ready() -> void:
 	_build_hud()
 	_make_motes()
 	_setup_interacts()
+	_register_taser_doors()   # před načtením checkpointu, ať se stav dveří správně synchronizuje
 	for n in ["electro_shot", "meow_scream", "stinger"]:
 		var p := AudioStreamPlayer.new(); p.stream = load(SND + n + ".wav"); p.bus = "SFX"; add_child(p); sfx_players[n] = p
 	crackle = AudioStreamPlayer3D.new(); crackle.stream = load(SND + "electro_crackle.wav"); crackle.bus = "SFX"
@@ -330,10 +333,10 @@ func _notification(what: int) -> void:
 # ---------------------------------------------------------------- interakce
 func _setup_interacts() -> void:
 	_add_interact(_mpos("Purple_Door_Interact", Vector3(0, 1.2, 13.2)), "OPEN", func():
-		_open_door(["Purple_Door_10"], Vector3.ZERO, true); Settings.sfx(Settings.SFX_ZAP, -10.0))
+		_open_door(["Purple_Door_10"], Vector3.ZERO, true); Settings.sfx(Settings.SFX_ZAP, -10.0), 2.6, true, "purple")
 	_add_interact(_mpos("Taser_Pickup", Vector3(-35, 0.1, 44)) + Vector3(0, 0.5, 0), "TAKE ELECTRO", func(): _give_electro(true), 3.0)
 	_add_interact(_mpos("Door_Interact", Vector3(-33, 1.2, 57.5)), "OPEN", func():
-		_open_door(["Door_HalfOpen", "Door_Knob"], Vector3.ZERO, true, -1.6))
+		_open_door(["Door_HalfOpen", "Door_Knob"], Vector3.ZERO, true, -1.6), 2.6, true, "halfopen")
 	_add_interact(_mpos("Grate_Interact", Vector3(-25.6, 1.2, 66)), "CRAWL IN", func():
 		_set_crouch(true); _place_player(_mpos("Vent_Crawl_Start", Vector3(-24.5, 0.6, 66)) + Vector3(0.4, 0, 0), -PI / 2)
 		_objective("Follow the vent."))
@@ -371,11 +374,12 @@ func _meow_music_end(glow: OmniLight3D) -> void:
 	if OS.has_environment("TWDBG"): print("MUSIC END")
 	glow.light_energy = 0.4
 
-func _add_interact(p: Vector3, text: String, cb: Callable, dist := 2.6, once := true) -> void:
-	interacts.append({"pos": p, "text": text, "cb": cb, "on": true, "dist": dist, "once": once})
+func _add_interact(p: Vector3, text: String, cb: Callable, dist := 2.6, once := true, door_id := "") -> void:
+	interacts.append({"pos": p, "text": text, "cb": cb, "on": true, "dist": dist, "once": once, "door_id": door_id})
 
 func _update_prompt() -> void:
 	current_interact = null
+	_door_hint = null
 	if not controls_on or not prompt_btn: return
 	var best := 0.93
 	var fwd := -cam.global_transform.basis.z
@@ -385,17 +389,36 @@ func _update_prompt() -> void:
 		if d.length() > it.dist: continue
 		var dot := fwd.dot(d.normalized())
 		if dot > best or d.length() < 1.0: best = dot; current_interact = it
-	prompt_btn.visible = current_interact != null
-	if current_interact: prompt_btn.text = "◉ " + tr(current_interact.text)
+	if current_interact:
+		prompt_btn.visible = true
+		prompt_btn.text = "◉ " + tr(current_interact.text)
+		return
+	# nápověda u zavřených dveří: taser je vysune nahoru
+	if has_electro:
+		var dbest := 0.90
+		for door in taser_doors:
+			if door.open: continue
+			var d: Vector3 = door.pos - cam.global_position
+			if d.length() > 9.0 or d.length() < 0.5: continue
+			var dot := fwd.dot(d.normalized())
+			if dot > dbest: dbest = dot; _door_hint = door
+	prompt_btn.visible = _door_hint != null
+	if _door_hint: prompt_btn.text = tr("⚡ SHOOT THE DOOR")
 
 func _do_interact() -> void:
-	if current_interact == null: return
+	if current_interact == null:
+		if _door_hint: _fire()   # klepnutí na nápovědu rovnou vystřelí taserem na dveře
+		return
 	var it = current_interact
 	if it.once: it.on = false
 	Settings.vibrate(20)
 	it.cb.call()
 
 func _open_door(prefixes: Array, offset: Vector3, swing := false, angle := 1.7) -> void:
+	# otevření příběhem/interakcí musí synchronizovat registr taserových dveří
+	for door in taser_doors:
+		for p in prefixes:
+			if p in door.prefixes: _mark_taser_door_open(door)
 	for n in map.find_children("*", "MeshInstance3D", true, false):
 		for p in prefixes:
 			if String(n.name).begins_with(p):
@@ -408,6 +431,87 @@ func _open_door(prefixes: Array, offset: Vector3, swing := false, angle := 1.7) 
 				else:
 					tw.tween_property(n, "position", n.position + offset, 1.2)
 				break
+
+# ---------------------------------------------------------------- dveře a taser
+## Všechny skutečné dveře/rolety se po zásahu taserem (Electro) plynule vysunou nahoru.
+## Příběhové zámky (can_open=false) taser nepřeskočí – ukáže se důvod.
+func _register_taser_doors() -> void:
+	_add_taser_door("glass", ["Glass_Front_Panel"], _mpos("Glass_Door_Interact", Vector3(0, 1.6, -0.6)), 5.0)
+	_add_taser_door("purple", ["Purple_Door_10", "Purple_Door_Handle"], _mpos("Purple_Door_Interact", Vector3(0, 1.6, 13.8)), 3.8)
+	_add_taser_door("halfopen", ["Door_HalfOpen", "Door_Knob"], _mpos("Door_Interact", Vector3(-33, 1.4, 58.4)), 3.2)
+
+func _add_taser_door(id: String, prefixes: Array, pos: Vector3, lift := 3.4, can_open := Callable(), locked_text := "", on_open := Callable(), custom_open := Callable(), start_open := false) -> Dictionary:
+	var nodes := []
+	for n in map.find_children("*", "MeshInstance3D", true, false):
+		for p in prefixes:
+			if String(n.name).begins_with(p): nodes.append(n); break
+	return _add_taser_door_nodes(id, prefixes, nodes, pos, lift, can_open, locked_text, on_open, custom_open, start_open)
+
+func _add_taser_door_nodes(id: String, prefixes: Array, nodes: Array, pos: Vector3, lift := 3.4, can_open := Callable(), locked_text := "", on_open := Callable(), custom_open := Callable(), start_open := false) -> Dictionary:
+	var door := {"id": id, "prefixes": prefixes, "nodes": nodes, "pos": pos, "open": start_open,
+		"lift": lift, "can_open": can_open, "locked_text": locked_text, "on_open": on_open, "custom_open": custom_open}
+	taser_doors.append(door)
+	return door
+
+func _taser_door(id: String):
+	for door in taser_doors:
+		if door.id == id: return door
+	return null
+
+func _mark_taser_door_open(door) -> void:
+	door.open = true
+	for it in interacts:
+		if it.get("door_id", "") == door.id: it.on = false
+
+func _set_taser_door_closed(id: String) -> void:
+	var door = _taser_door(id)
+	if door: door.open = false
+
+## Zásah taseru: hit je výsledek raycastu z _fire(). Vrací true, když trefil dveře.
+func _taser_door_hit(hit: Dictionary, origin := Vector3.ZERO, fwd := Vector3.ZERO) -> bool:
+	var hit_pos: Vector3 = hit.position if not hit.is_empty() else origin + fwd * 22.0
+	var hit_dist := origin.distance_to(hit_pos) if origin != Vector3.ZERO else 22.0
+	var hit_name := ""
+	var collider = hit.get("collider")
+	if collider and collider.get_parent(): hit_name = String(collider.get_parent().name)
+	for door in taser_doors:
+		if door.open: continue
+		var matched := false
+		for p in door.prefixes:
+			if hit_name.begins_with(p): matched = true; break
+		if not matched and fwd != Vector3.ZERO:
+			# zásah těsně u dveří / do spáry mezi křídly se počítá taky,
+			# ale ne přes zeď před dveřmi (t musí být u místa zásahu)
+			var tt := clampf((door.pos - origin).dot(fwd), 0.0, 22.0)
+			var closest := origin + fwd * tt
+			matched = tt > 0.5 and tt <= hit_dist + 0.6 and closest.distance_to(door.pos) < 1.35
+		if not matched: continue
+		if door.can_open.is_valid() and not door.can_open.call():
+			_subtitle("", door.locked_text if door.locked_text != "" else "It's locked.", 2.0)
+			Settings.sfx(Settings.SFX_KLIK, -4.0); shake = maxf(shake, 0.2)
+			return true
+		_slide_taser_door_up(door, hit_pos)
+		return true
+	# falešné (dekorativní) dveře nemají vlastní mesh – taser je neotevře, jsou zamčené
+	for k in mk.keys():
+		if String(k).begins_with("FakeDoor_Locked_") and hit_pos.distance_to(mk[k]) < 1.6:
+			_subtitle("", "It's locked.", 1.5)
+			Settings.sfx(Settings.SFX_KLIK, -4.0)
+			return true
+	return false
+
+func _slide_taser_door_up(door, hit_pos: Vector3) -> void:
+	_mark_taser_door_open(door)
+	Settings.sfx(Settings.SFX_ZAP, -6.0); Settings.vibrate(50); shake = maxf(shake, 0.3)
+	_sparks(hit_pos, Color("#9ff4ff"), 36, 0.4)
+	if door.custom_open.is_valid():
+		door.custom_open.call()
+	else:
+		var tw := create_tween().set_parallel(true)
+		for n in door.nodes:
+			for c in n.get_children(): if c is StaticBody3D: c.queue_free()
+			tw.tween_property(n, "position:y", n.position.y + door.lift, 1.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if door.on_open.is_valid(): door.on_open.call()
 
 func _give_electro(announce: bool) -> void:
 	has_electro = true
@@ -648,7 +752,7 @@ func _fire() -> void:
 	var fwd := -cam.global_transform.basis.z
 	var end := cam.global_position + fwd * 22.0
 	var hit_meow := false
-	if state == "boss" and meow.visible:
+	if state == "boss" and meow and meow.visible:
 		var mc := meow.global_position + Vector3(0, 1.3, 0)
 		var d := mc - cam.global_position
 		if d.length() < 22.0 and fwd.dot(d.normalized()) > 0.93:
@@ -659,6 +763,7 @@ func _fire() -> void:
 		var q2 := PhysicsRayQueryParameters3D.create(cam.global_position, end, 1)
 		var r := get_world_3d().direct_space_state.intersect_ray(q2)
 		if not r.is_empty(): end = r.position
+		_taser_door_hit(r, cam.global_position, fwd)   # dveře/rolety se po zásahu taserem vysunou nahoru
 	_bolt(from, end, 0.18, 0.04, 0.03)
 	_bolt(from, end, 0.14, 0.025, 0.015)
 	_bolt(from, end, 0.1, 0.06, 0.008)
