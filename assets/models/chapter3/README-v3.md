@@ -4,12 +4,12 @@ Creepy Chapter 3. Žádné potvory – jen postavy z PlaysTime (Meow, Twiny, Hop
 **Prototype je v Chapter 3 jen stín v jeskyni** – ve spodní cave po pádu dírou je na stěně vidět jen jeho stín, jako by prošel za světlem. To je první náznak Prototype; v laboratoři se neukazuje.
 
 ## Jak díly navazují
-vlak (konec Chapter 2) → jeskyně (`Chapter3_Cave.glb`, koleje srovnané v ose tunelu, vrak vlaku na kolejích) → jeskyně s dírou (`Chapter3_CaveHole.glb`, hráč spadne propastí do spodní cave, bezpečný dopad do kaluže, stín Prototype na stěně) → věznice (`Chapter3_Prison.glb`, cely s mřížemi) → výtah (`Chapter3_Elevator.glb`, šachta + kabina + horní/dolní stanice + rozbitý výtah) → **Sub-level 3 laboratory** (`Chapter3_Lab.glb`, kapsle, operační stoly, monitory).
+vlak (konec Chapter 2) → jeskyně (`Chapter3_Cave.glb`, koleje srovnané v ose tunelu, vrak vlaku na kolejích) → jeskyně s dírou (` hráč spadne propastí do spodní cave, bezpečný dopad do kaluže, stín Prototype na stěně) → věznice (`Chapter3_Prison.glb`, cely s mřížemi) → výtah (`Chapter3_Elevator.glb`, šachta + kabina + horní/dolní stanice + rozbitý výtah) → **Sub-level 3 laboratory** (`Chapter3_Lab.glb`, kapsle, operační stoly, monitory).
 
 ## Modely
 - `modely/Chapter3_Cave.glb` – opravená jeskyně: rovné kolejnice přesně v ose, pražce kolmo a rovnoměrně, lokomotiva i vagón na kolejích, kabely podél stěn.
 - `modely/Chapter3_Lab.glb` – opravená laboratoř: kabely podél stropu/stěn, operační lampy na stropních úchytech (ne na tyčích uprostřed), kapsle a stoly čisté, nic neplave ve vzduchu. Nápisy SUB-LEVEL 3 LABORATORY.
-- `modely/Chapter3_CaveHole.glb` – horní podlaha s kolejemi a dírou (`FallZone_Marker_*`), propast, spodní cave, `SafeLanding_Puddle` + `SafeLanding_Marker_*`, `PrototypeShadow_*` na stěně, východ `Door_SlideUp_Taser_LowerCaveExit`.
+- `modely/ – horní podlaha s kolejemi a dírou (`FallZone_Marker_*`), propast, spodní cave, `SafeLanding_Puddle` + `SafeLanding_Marker_*`, `PrototypeShadow_*` na stěně, východ `Door_SlideUp_Taser_LowerCaveExit`.
 - `modely/Chapter3_Prison.glb` – chodba, 10 cel (`Cell_W1..W5`, `Cell_E1..E5`) s mřížemi, některé otevřené/rozbité, zámky, postele, nápisy CELL BLOCK / NO ESCAPE, dveře `Door_SlideUp_Taser_PrisonEntrance/Exit`. V jedné cele silueta známé PlaysTime postavy.
 - `modely/Chapter3_Elevator.glb` – šachta, `ElevatorCabin_*` kabina s tlačítky, dveře `Door_SlideUp_Taser_ElevatorCabin` + `ElevatorDoor_L/R` (animovat kabinu nahoru/dolů, dveře vysunout nahoru taserem), kabely, vodicí lišty, protizávaží, dolní/horní stanice, rozbitý výtah `BrokenElevator_*`.
 
