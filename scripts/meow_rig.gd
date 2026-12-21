@@ -16,6 +16,8 @@ var body_root: Node3D
 var twitch := Vector3.ZERO
 var twitch_t := 3.0
 var twitch_hold := 0.0
+var walk_phase := 0.0
+var walk_blend := 0.0   # 0 stojí, 1 plná chůze (plynulý náběh/zastavení)
 
 func _init() -> void:
 	collision_layer = 4; collision_mask = 1
@@ -70,12 +72,18 @@ func _physics_process(dt: float) -> void:
 	var arm_z := 1.25      # ruce dolů (žádná T-póza)
 	var swing := 0.0
 	var bob := 0.0
+	# chůze řízená skutečnou rychlostí – kroky sedí na pohyb, žádný skluz
+	var hspeed := Vector2(velocity.x, velocity.z).length()
+	var want_blend := 1.0 if pose in ["walk", "chase"] and hspeed > 0.15 else 0.0
+	walk_blend = lerpf(walk_blend, want_blend, minf(dt * 6.0, 1.0))
+	walk_phase += dt * (2.2 + hspeed * 1.55) * walk_blend
 	match pose:
 		"walk", "chase":
-			var sp := 9.0 if pose == "chase" else 5.5
-			swing = sin(t * sp) * (0.55 if pose == "chase" else 0.35)
-			bob = absf(sin(t * sp)) * 0.06
-			body_root.rotation.x = 0.12 if pose == "chase" else 0.04
+			swing = sin(walk_phase) * (0.55 if pose == "chase" else 0.35) * walk_blend
+			bob = absf(cos(walk_phase)) * 0.055 * walk_blend
+			body_root.rotation.x = lerpf(body_root.rotation.x, (0.14 if pose == "chase" else 0.05) * walk_blend, minf(dt * 5.0, 1.0))
+			body_root.rotation.z = sin(walk_phase) * 0.045 * walk_blend   # houpání ze strany na stranu
+			body_root.rotation.y = sin(walk_phase) * 0.06 * walk_blend    # natáčení ramen/boků
 		"stunned":
 			body_root.rotation = Vector3(sin(t * 47.0) * 0.03, 0, sin(t * 53.0) * 0.04)
 		"frozen":

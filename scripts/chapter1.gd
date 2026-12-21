@@ -690,7 +690,8 @@ func _events(dt: float) -> void:
 		"stage":
 			# 2) daleko pryč (fialová místnost) → Meow zmizí
 			if pp.distance_to(_mpos("Zone_Purple_Trigger", Vector3(-33, 0, 30))) < 7.0:
-				state = "gone"; meow.visible = false; meow.process_mode = Node.PROCESS_MODE_DISABLED
+				state = "gone"
+				CharacterAnim.vanish(meow, 0.8, func(): meow.process_mode = Node.PROCESS_MODE_DISABLED)
 		"gone":
 			if pp.distance_to(_mpos("Meow_Spawn")) < 14.0 and not visited_far:
 				visited_far = true; sfx_players.stinger.play(); _vhs_glitch(0.8)
@@ -703,6 +704,7 @@ func _events(dt: float) -> void:
 				state = "peek"; peek_t = 0.0
 				meow.process_mode = Node.PROCESS_MODE_INHERIT; meow.visible = true
 				meow.global_position = peek + Vector3(0.9, 0, 0.6); meow.face(pp)
+				CharacterAnim.appear(meow, 0.45)
 				meow.set_pose("peek"); meow.lean = 0.0
 				_subtitle("MEOW", "Peekaboo... I see you.", 3.0)
 				var tw := create_tween(); tw.tween_property(meow, "lean", 0.35, 1.2)
@@ -711,8 +713,7 @@ func _events(dt: float) -> void:
 			peek_t += dt
 			if peek_t > 3.5 or pp.distance_to(meow.global_position) < 5.0:
 				state = "after_peek"; sfx_players.stinger.play(); _vhs_glitch(0.5)
-				var tw := create_tween(); tw.tween_property(meow, "global_position", meow.global_position + Vector3(1.4, 0, 1.4), 0.25)
-				tw.tween_callback(func(): meow.visible = false; meow.process_mode = Node.PROCESS_MODE_DISABLED)
+				CharacterAnim.vanish(meow, 0.4, func(): meow.process_mode = Node.PROCESS_MODE_DISABLED)
 				_subtitle("", "It moved. It's watching me...", 3.0)
 		"after_peek", "vent_done":
 			# 4) další část mapy – Meow nikde
@@ -729,6 +730,7 @@ func _start_boss() -> void:
 	meow.process_mode = Node.PROCESS_MODE_INHERIT; meow.visible = true
 	meow.global_position = _mpos("Boss_Spawn", Vector3(-10, 0, 96)); meow.face(player.global_position)
 	meow.set_pose("stand"); stun = 1.6
+	CharacterAnim.appear(meow, 0.6)
 	sfx_players.stinger.play(); _vhs_glitch(1.0)
 	_subtitle("MEOW", "You left me alone... in the dark.", 2.5)
 	_objective_raw(tr("Stun Meow with ELECTRO!  (%d/%d)") % [hits, HITS_TO_WIN])
@@ -896,8 +898,9 @@ func _jumpscare() -> void:
 	state = "dead"; controls_on = false; _show_controls(false)
 	meow.set_pose("jumpscare"); meow.velocity = Vector3.ZERO
 	var fwd := -cam.global_transform.basis.z; fwd.y = 0; fwd = fwd.normalized()
-	meow.global_position = player.global_position + fwd * 0.75 - Vector3(0, 0.75, 0)
+	meow.global_position = player.global_position + fwd * 1.6 - Vector3(0, 0.75, 0)
 	meow.face(player.global_position)
+	CharacterAnim.lunge(meow, player.global_position + fwd * 0.75 - Vector3(0, 0.75, 0))
 	meow_light.light_energy = 0
 	var jl := OmniLight3D.new(); jl.light_color = Color("#ff5a5a"); jl.light_energy = 3; jl.omni_range = 3; cam.add_child(jl); jl.position = Vector3(0, 0.3, -0.3)
 	pitch = 0.05

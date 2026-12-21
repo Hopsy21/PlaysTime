@@ -12,6 +12,8 @@ var path: Array = []
 var speed := 1.7
 var done_walking := false
 var walk_t := 0.0
+var walk_phase := 0.0
+var last_pos := Vector3.ZERO
 signal arrived
 
 func _init() -> void:
@@ -95,13 +97,20 @@ func _animate(dt: float) -> void:
 					az = side * 1.25; ez = side * (0.6 + sin(t * 9.0) * 0.45)
 				else: az += side * sin(t * 1.6) * 0.04
 			"walk":
-				var ph: float = t * 7.0 * speed / 1.7
+				var ph: float = walk_phase
 				hx = sin(ph) * 0.55 * side; kx = maxf(0.0, -sin(ph) * side) * 0.9
 				ax = -sin(ph) * 0.45 * side; ez = -side * 0.25
 		shp.rotation.z = lerpf(shp.rotation.z, az, k); shp.rotation.x = lerpf(shp.rotation.x, ax, k)
 		elb.rotation.z = lerpf(elb.rotation.z, ez, k)
 		hp.rotation.x = lerpf(hp.rotation.x, hx, k); kn.rotation.x = lerpf(kn.rotation.x, kx, k)
-	var bob: float = absf(sin(t * 7.0 * speed / 1.7)) * 0.05 if pose == "walk" else sin(t * 1.6) * 0.012
+	# kroky podle uražené vzdálenosti – nohy neskluzují po zemi
+	var moved := (global_position - last_pos).length() if last_pos != Vector3.ZERO else 0.0
+	last_pos = global_position
+	if pose == "walk": walk_phase += moved * 3.4
+	var bob: float = absf(cos(walk_phase)) * 0.045 if pose == "walk" else sin(t * 1.6) * 0.012
 	model.position.y = lerpf(model.position.y, bob, k)
+	# náklon dopředu + houpání při chůzi, dýchání v idle
+	model.rotation.x = lerpf(model.rotation.x, 0.07 if pose == "walk" else sin(t * 1.6) * 0.015, k)
+	model.rotation.z = lerpf(model.rotation.z, sin(walk_phase) * 0.04 if pose == "walk" else sin(t * 0.8) * 0.02, k)
 	head.rotation.z = lerpf(head.rotation.z, sin(t * 0.9) * 0.08 + (0.15 if pose == "wave" else 0.0), k)
 	head.rotation.x = lerpf(head.rotation.x, sin(t * 1.3) * 0.04, k)

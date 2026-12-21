@@ -436,6 +436,7 @@ func _twiny_friend() -> void:
 	var tr: TwinyRig = twiny_glimpse
 	tr.process_mode = Node.PROCESS_MODE_INHERIT
 	tr.visible = true; tr.position = Vector3(-1.5, 0.05, 14.0)   # u Flare MK, čelem k hráči
+	CharacterAnim.appear(tr, 0.6)
 	var fp := player.global_position - tr.global_position; tr.rotation.y = atan2(-fp.x, -fp.z)
 	tr.pose = "wave"
 	var tl := OmniLight3D.new(); tl.light_color = Color("#ff9ad8"); tl.light_energy = 1.2; tl.omni_range = 5; twiny_glimpse.add_child(tl); tl.position = Vector3(0, 2.5, 1)
@@ -448,7 +449,8 @@ func _twiny_friend() -> void:
 	await get_tree().create_timer(12.5).timeout
 	tr.walk_to([Vector3(-11, 0, 17), Vector3(-11, 0, 24), Vector3(0, 0, 36), Vector3(0, 0, 41)])
 	await tr.arrived
-	tr.visible = false; tr.process_mode = Node.PROCESS_MODE_DISABLED; state = "twiny_gone"
+	state = "twiny_gone"
+	CharacterAnim.vanish(tr, 0.7, func(): tr.process_mode = Node.PROCESS_MODE_DISABLED)
 
 func _twiny_burn_offscreen() -> void:
 	# Prototyp ho napadne mimo obraz – slyšíme jen křik a vidíme záblesk ohně
@@ -473,6 +475,7 @@ func _start_boss2() -> void:
 	_close_door(3)
 	twiny = TwinyCrawlRig.new(); add_child(twiny); Visuals.polish(twiny, 0.35, Settings.quality)
 	twiny.position = Vector3(-14, 2.5, 194)
+	CharacterAnim.appear(twiny, 0.7)
 	var el := OmniLight3D.new(); el.light_color = Color("#ff3a10"); el.light_energy = 0.9; el.omni_range = 3.5; twiny.add_child(el); el.position = Vector3(0, 1, 0)
 	twiny_stun = 2.5; sfx_players.stinger.play(); _vhs_glitch(1.0); shake = 0.8
 	_subtitle("TWINY", "You left me... He burned me... because of YOU!", 3.5)
@@ -537,8 +540,8 @@ func _boss2_win() -> void:
 func _jumpscare2() -> void:
 	state = "dead"; controls_on = false; _show_controls(false)
 	var fwd := -cam.global_transform.basis.z; fwd.y = 0; fwd = fwd.normalized()
-	twiny.global_position = player.global_position + fwd * 0.7 - Vector3(0, 0.6, 0); twiny.rotation.y = atan2(-fwd.x, -fwd.z)
-	var tw0 := create_tween(); tw0.tween_property(twiny, "position:y", 0.4, 0.15)
+	twiny.global_position = player.global_position + fwd * 1.5 - Vector3(0, 0.6, 0); twiny.rotation.y = atan2(-fwd.x, -fwd.z)
+	CharacterAnim.lunge(twiny, player.global_position + fwd * 0.7 - Vector3(0, 0.2, 0))
 	sfx_players.meow_scream.play(); Settings.vibrate(400); _vhs_glitch(1.0); _flash_screen(Color(1, 0.1, 0.1, 0.55)); shake = 2.0; pitch = -0.3
 	var tw := create_tween()
 	for i in 14:
